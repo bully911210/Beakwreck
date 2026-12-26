@@ -71,6 +71,7 @@ def ladder_recipe(slot, seed, brief):
              "armour": max(rule["armour"], .25) if "armored" in slot["ideas"] else 0, "shelter": 0,
              "maxVillains": max(3, rule["villains"][1] - crowd)}
     keep = {k: slot[k] for k in ("file", "name", "chapter", "world", "hint", "rewardId", "landscape", "slot", "step", "techniques", "ideas")}
+    keep = {**keep, **{k: slot[k] for k in ("solid",) if k in slot}}
     recipe = {**keep, "slotSeed": slot["seed"], "seed": seed, "knobs": knobs, "rounds": 0, "measured": None}
     if king:
         return {**recipe, "archetypes": ["court"]}
@@ -105,6 +106,8 @@ def build_ladder_level(recipe):
     look = rl.make_look(recipe["landscape"], world, seed)
     if world == "meadow":  # its trees run out of the top of the painting, which the wide view of these levels would show
         look = {**look, "midScale": max(look["midScale"], 1.15), "midLift": max(look["midLift"], 0)}
+    if recipe.get("solid"):  # drawn with real shapes and light
+        look = {**look, "bSolid": True}
     level = {"name": recipe["name"], "world": world, "hint": recipe["hint"], "chapter": recipe["chapter"],
              "look": look, "birds": knobs["birds"], "flaps": knobs["flaps"],
              "rewardId": recipe["rewardId"], "slingX": 0, "slingZ": 310, **way_in, "blocks": blocks,

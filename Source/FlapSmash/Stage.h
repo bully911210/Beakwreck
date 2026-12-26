@@ -7,6 +7,10 @@
 #include "Stage.generated.h"
 
 class ACameraActor;
+class UDirectionalLightComponent;
+class USkyLightComponent;
+class UStaticMeshComponent;
+class ABlock;
 class UBoxComponent;
 class UMaterialInstanceDynamic;
 class USprite;
@@ -46,10 +50,14 @@ public:
 	FVector2D OnScreen(const FVector2D& At, float Shape) const;
 	FString ViewText() const { return FString::Printf(TEXT("view %.0f, %.0f wide %.0f"), WantedCentre.X, WantedCentre.Y, WantedWidth); }
 	void Frame(const FVector2D& Centre, float Width, float Speed = 3.f, bool bJump = false);
+	/** Turns the camera around the action, in degrees, so a solid level shows its depth. Flat levels stay straight. */
+	void Swing(float Degrees, float Speed, bool bJump = false);
 	/** Shakes the camera, from 0 to 1. */
 	void Shake(float Amount) { Trauma = FMath::Min(1.f, Trauma + Amount); }
 	/** Sends a ripple through the picture. */
 	void Shock(const FVector2D& At, float Strength);
+	/** Lets a broken block fall apart into real pieces. Does nothing in a flat level. */
+	void Crumble(const ABlock& Block, const FVector2D& Push);
 	void DrawSling(const FVector2D& Rest, const FVector2D& Bird, bool bLoaded);
 
 	UPROPERTY() TObjectPtr<AFx> Fx;
@@ -65,6 +73,16 @@ private:
 	void DrawMist();
 	void DrawWind(float DeltaSeconds);
 	void UpdateCamera(float DeltaSeconds);
+
+	/** Switches real light, shadow and smooth edges on or off, and lays the meadow. */
+	void SetSolid(const FLevelDef& Level, bool bOn);
+	void LayMeadow(const FLookDef& Look);
+	UPROPERTY() TObjectPtr<UDirectionalLightComponent> Sun;
+	UPROPERTY() TObjectPtr<UDirectionalLightComponent> Rim;
+	UPROPERTY() TObjectPtr<USkyLightComponent> SkyLight;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Meadow;
+	UPROPERTY() TArray<TObjectPtr<AActor>> Rubble;
+	bool bSolid = false;
 
 	struct FTurning { TWeakObjectPtr<USprite> Sprite; FVector2D At; float Speed; float Mirror; };
 	UPROPERTY() TArray<TObjectPtr<USprite>> Set;
@@ -82,6 +100,9 @@ private:
 	float Width = 3000.f;
 	float WantedWidth = 3000.f;
 	float Glide = 3.f;
+	float Turned = 0.f;
+	float WantedTurn = 0.f;
+	float TurnGlide = 3.f;
 	float Trauma = 0.f;
 	float ShockAge = 10.f;
 	float ShockStrength = 0.f;

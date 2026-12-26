@@ -113,6 +113,9 @@ def lights():
 def sprite(node, link, out, custom, m):
     """Painted art: tint, a white hit flash, a glow boost that feeds bloom, a gentle sway from the base, and light from blasts."""
     tex = node("TextureSampleParameter2D", -900, 0, parameter_name="Tex", texture=unreal.load_asset("/Game/Art/bird_body"))
+    # Above 0 the painting goes out of focus, for the distance in solid levels.
+    tex.set_editor_property("mip_value_mode", unreal.TextureMipValueMode.TMVM_MIP_BIAS)
+    link(node("ScalarParameter", -1200, 50, parameter_name="Soft", default_value=0), "", tex, "MipBias")
     tint = node("VectorParameter", -900, 300, parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1))
     flash = node("ScalarParameter", -900, 500, parameter_name="Flash", default_value=0)
     glow = node("ScalarParameter", -900, 600, parameter_name="Glow", default_value=0)

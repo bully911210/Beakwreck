@@ -182,6 +182,27 @@ const TCHAR* ABlock::Feeling(float Mock)
 		: Mock > 0.12f ? TEXT("grumblin_laugh") : Blinks(Clock) ? TEXT("grumblin_blink") : TEXT("grumblin");
 }
 
+void ABlock::Liven(float DeltaSeconds)
+{
+	if (!IsVillain())
+	{
+		return;
+	}
+	constexpr float Follow = 7.f, LagPerSpeed = 0.045f, MostLag = 26.f;
+	const FVector V = Body->GetPhysicsLinearVelocity();
+	const FVector2D Wanted = (FVector2D(-V.X, -V.Z) * LagPerSpeed).ClampAxes(-MostLag, MostLag);
+	Lag = FMath::Vector2DInterpTo(Lag, Wanted, DeltaSeconds, Follow);
+	Picture->Set(TEXT("Loose"), bScared ? 3.f : 5.f);
+	Picture->SetVector(TEXT("Lag"), FLinearColor(float(Lag.X), 0.f, float(Lag.Y), 0.f));
+	// A slow look from side to side shows that there is a body, not a cut-out.
+	const float Look = bScared ? FMath::Sin(Clock * 5.f) * 7.f : FMath::Sin(Clock * 0.9f) * 15.f + FMath::Sin(Clock * 2.3f) * 4.f;
+	Picture->SetYaw(Look);
+	if (Helmet)
+	{
+		Helmet->SetYaw(Look);
+	}
+}
+
 void ABlock::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
@@ -200,6 +221,10 @@ void ABlock::Tick(float DeltaSeconds)
 		Helmet->SetVisibility(false);
 	}
 	Picture->Set(TEXT("Flash"), Flash * (IsVillain() ? 0.22f : 0.15f));
+	if (Picture->IsSolid())
+	{
+		Liven(DeltaSeconds);
+	}
 	if (IsVillain())
 	{
 		const bool bBoss = Kind == EBlockKind::King;
@@ -228,7 +253,8 @@ void ABlock::Tick(float DeltaSeconds)
 		Picture->Pose(FVector2D::ZeroVector, 0.f, FVector2D(1.f + Squash.Value * 0.18f, 1.f - Squash.Value * 0.18f));
 		if (!bFrozen)
 		{
-			const float Worn = 0.62f + 0.38f * FMath::Clamp(Health / FullHealth, 0.f, 1.f); // Damage darkens it.
+			Picture->Set(TEXT("Crack"), 1.f - FMath::Clamp(Health / FullHealth, 0.f, 1.f));
+			const float Worn = Picture->IsSolid() ? 1.f : 0.62f + 0.38f * FMath::Clamp(Health / FullHealth, 0.f, 1.f); // Damage darkens it.
 			Picture->Tint(FLinearColor(Worn, Worn, Worn));
 		}
 	}
@@ -251,6 +277,13 @@ void ABird::BeginPlay()
 	Picture = USprite::Add(this, TEXT("bird_body"), FVector2D(BirdSize, BirdSize), Layer::Bird);
 	Wing = USprite::Add(this, TEXT("wing_fold"), FVector2D(BirdSize, BirdSize) * WingSize, Layer::Bird + 1);
 	WingAngle.Value = 0.f;
+	if (Picture->IsSolid())
+	{
+		constexpr float Side = 46.f; // The wings sit on the sides of the round body.
+		FarWing = USprite::Add(this, TEXT("wing_fold"), FVector2D(BirdSize, BirdSize) * WingSize, Layer::Bird - 1);
+		Wing->SetDepth(Side);
+		FarWing->SetDepth(-Side);
+	}
 	Body->OnComponentHit.AddDynamic(this, &ABird::HandleHit);
 }
 
@@ -360,6 +393,11 @@ void ABird::PoseWing(const FVector2D& Offset, float Local, const FVector2D& Scal
 	const FVector2D Shoulder = (FVector2D(-16.f, -6.f) * Scale).GetRotated(Local);
 	const FVector2D Reach = (-WingShoulder * Wing->Size).GetRotated(Swing);
 	Wing->Pose(Offset + Shoulder + Reach, Swing);
+	if (FarWing)
+	{
+		FarWing->Show(Best.Name);
+		FarWing->Pose(Offset + Shoulder + Reach + FVector2D(12.f, 8.f), Swing - 8.f);
+	}
 }
 
 void ABird::Tick(float DeltaSeconds)
@@ -428,12 +466,29 @@ void ABird::Tick(float DeltaSeconds)
 	default: break;
 	}
 	WingAngle.Step(DeltaSeconds, WingRest, 210.f, 15.f);
+	if (Picture->IsSolid())
+	{
+		const float Wanted = Mood == EBirdMood::Flying ? (bTouched ? FMath::Sin(Clock * 6.f) * 22.f : -14.f) : Mood == EBirdMood::Pulled ? -8.f : FMath::Sin(Clock * 1.1f) * 13.f - 6.f;
+		Heading = FMath::FInterpTo(Heading, Wanted, DeltaSeconds, 8.f);
+		for (USprite* Part : { Picture.Get(), Wing.Get(), FarWing.Get(), HatPicture.Get() })
+		{
+			if (Part)
+			{
+				Part->SetYaw(Heading);
+			}
+		}
+		Picture->Set(TEXT("Loose"), Mood == EBirdMood::Flying ? 5.f : 2.f);
+	}
 	const float Local = Facing - RootAngle; // The sprite rides a rolling ball, so cancel its spin.
 	Picture->Pose(Offset.GetRotated(-RootAngle), Local, Scale);
 	// Under a power the whole bird takes its colour. The painted bird is orange, 20 degrees around the wheel, and the material turns it backwards.
 	const float Hue = Aura.A > 0.05f ? 20.f - float(Aura.LinearRGBToHSV().R) : SkinHue;
 	Picture->Set(TEXT("Hue"), Hue);
 	Wing->Set(TEXT("Hue"), Hue);
+	if (FarWing)
+	{
+		FarWing->Set(TEXT("Hue"), Hue);
+	}
 	Picture->Set(TEXT("Glow"), Aura.A * 1.4f);
 	Picture->Tint(FMath::Lerp(FLinearColor::White, FLinearColor(Aura.R, Aura.G, Aura.B) * 1.25f, Aura.A * 0.35f).CopyWithNewOpacity(1.f));
 

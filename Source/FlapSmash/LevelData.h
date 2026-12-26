@@ -84,6 +84,8 @@ struct FLookDef
 	UPROPERTY() float MidLift = 0.f;
 	/** 1 is the painted size of the middle hills. */
 	UPROPERTY() float MidScale = 1.f;
+	/** Builds the level from solid shapes with real light and shadow, where the world has them. */
+	UPROPERTY() bool bSolid = false;
 };
 
 /** The look and air of one world. Colours come from Palettes.json. */

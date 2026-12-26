@@ -10,9 +10,9 @@
 namespace
 {
 	const TCHAR* const Pictures[] = { TEXT("fx_glow"), TEXT("fx_spark"), TEXT("fx_ring"), TEXT("fx_star"), TEXT("fx_ray"), TEXT("fx_wind"),
-		TEXT("fx_smoke"), TEXT("fx_shard"), TEXT("fx_dot"), TEXT("fx_dot"), TEXT("feather"), TEXT("fx_glow"), TEXT("fx_glow"), TEXT("fx_boom"), TEXT("fx_burst"), TEXT("fx_flame") };
+		TEXT("fx_smoke"), TEXT("fx_shard"), TEXT("fx_dot"), TEXT("fx_dot"), TEXT("feather"), TEXT("fx_glow"), TEXT("fx_glow"), TEXT("fx_boom"), TEXT("fx_burst"), TEXT("fx_flame"), TEXT("fx_glow") };
 	/** Painted animations: how many frames lie across and down on the picture. */
-	FIntPoint Frames(int32 Kind) { return Kind == int32(EFx::Boom) ? FIntPoint(4, 2) : Kind == int32(EFx::Smoke) ? FIntPoint(2, 2) : FIntPoint(1, 1); }
+	FIntPoint Frames(int32 Kind) { return Kind == int32(EFx::Boom) ? FIntPoint(4, 2) : Kind == int32(EFx::Smoke) ? FIntPoint(2, 2) : Kind == int32(EFx::Blaze) ? FIntPoint(2, 1) : FIntPoint(1, 1); }
 	bool IsLight(int32 Kind) { return Kind < int32(EFx::Smoke) || Kind == int32(EFx::Burst) || Kind == int32(EFx::Flame); }
 	int32 SortOf(int32 Kind)
 	{
@@ -24,13 +24,16 @@ namespace
 			case EFx::Ring: return Layer::Glow + 2;
 			case EFx::Dot: return Layer::Bird - 1; // Trails stay behind the bird.
 			case EFx::Smoke: return Layer::Smoke;
+			case EFx::Blaze:
 			case EFx::Boom: return Layer::Smoke + 2;
 			default: return IsLight(Kind) ? Layer::Glow : Layer::Smoke + 1;
 		}
 	}
 	constexpr int32 MaxPerKind = 700;
 	constexpr int32 GrowBy = 64;
-	constexpr int32 Floats = 5; // Colour, opacity, and the frame of a painted animation.
+	constexpr int32 Floats = 6; // Colour, opacity, the frame of a painted animation, and a seed.
+	/** How far effects stand in front of the play plane in a solid level. The dots of a trail stay behind. */
+	constexpr float InFront = 170.f, BehindBird = -75.f;
 	const FQuat FaceCamera = FRotationMatrix::MakeFromXZ(FVector::XAxisVector, FVector::YAxisVector).ToQuat();
 
 	FVector2D Around(float Speed) { const float A = FMath::FRandRange(0.f, UE_TWO_PI); return FVector2D(FMath::Cos(A), FMath::Sin(A)) * Speed; }
@@ -60,7 +63,7 @@ void AFx::BeginPlay()
 		Mesh->SetTranslucentSortPriority(SortOf(Kind));
 		const FIntPoint Book = Frames(Kind);
 		const bool bBook = Book.X * Book.Y > 1;
-		if (UMaterialInstanceDynamic* Paint = Mesh->CreateDynamicMaterialInstance(0, IsLight(Kind) ? Art.AddMaterial : bBook ? Art.BookMaterial : Art.BlendMaterial))
+		if (UMaterialInstanceDynamic* Paint = Mesh->CreateDynamicMaterialInstance(0, Kind == int32(EFx::Blaze) && Art.BlazeMaterial ? Art.BlazeMaterial : IsLight(Kind) ? Art.AddMaterial : bBook ? Art.BookMaterial : Art.BlendMaterial))
 		{
 			Paint->SetScalarParameterValue(TEXT("Across"), Book.X);
 			Paint->SetScalarParameterValue(TEXT("Down"), Book.Y);
@@ -120,6 +123,7 @@ void AFx::RenderShine(float DeltaSeconds)
 		const FShine Light = Shines.IsValidIndex(i) ? Shines[i] : FShine();
 		Live->SetVectorParameterValue(Places[i], FLinearColor(Light.At.X, Light.At.Y, Light.Radius, 0.f));
 		Live->SetVectorParameterValue(Colors[i], Light.Color * Light.Power());
+		PlaceLamp(i, Light);
 	}
 	for (FShine& Light : Shines)
 	{
@@ -131,6 +135,7 @@ void AFx::RenderShine(float DeltaSeconds)
 void AFx::Clear()
 {
 	Shines.Reset();
+	TrailSpots.Reset();
 	for (FBatch& Batch : Batches)
 	{
 		Batch.Live.Reset();
@@ -142,6 +147,7 @@ void AFx::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	RenderShine(DeltaSeconds);
+	RenderTrail(DeltaSeconds);
 	for (int32 Kind = 0; Kind < int32(EFx::Count); ++Kind)
 	{
 		for (FParticle& P : Batches[Kind].Live)
@@ -186,8 +192,11 @@ void AFx::Render(int32 Kind)
 	Colors.SetNumZeroed(Batch.Capacity * Floats);
 	int32 Index = 0;
 	const float LastFrame = float(Frames(Kind).X * Frames(Kind).Y) - 1.f;
+	const bool bSolid = UArt::Get(this).IsSolid();
 	for (const TArray<FParticle>* List : { &Batch.Live, &Batch.Once })
 	{
+		const float Y = !bSolid ? 5.f : Kind == int32(EFx::Dot) && List == &Batch.Live ? BehindBird : InFront;
+		const float Nearer = bSolid ? float((Eye.Y - Y) / Eye.Y) : 1.f; // Closer things look bigger, so they are drawn smaller.
 		for (const FParticle& P : *List)
 		{
 			const float T = FMath::Clamp(P.Age / P.Life, 0.f, 1.f);
@@ -196,9 +205,10 @@ void AFx::Render(int32 Kind)
 			const float Speed = float(P.Velocity.Size());
 			const float Angle = P.Streak > 0.f ? FMath::RadiansToDegrees(FMath::Atan2(P.Velocity.Y, P.Velocity.X)) : P.Angle;
 			const float Length = P.Streak > 0.f ? 1.f + Speed * P.Streak : P.Aspect;
-			Places[Index] = FTransform(FRotator(Angle, 0.f, 0.f).Quaternion() * FaceCamera, FVector(P.Position.X, 5.f, P.Position.Y), FVector(Size * Length, Size, 1.f));
+			Places[Index] = FTransform(FRotator(Angle, 0.f, 0.f).Quaternion() * FaceCamera, 
+				FVector(Eye.X + (P.Position.X - Eye.X) * Nearer, Y, Eye.Z + (P.Position.Y - Eye.Z) * Nearer), FVector(Size * Length * Nearer, Size * Nearer, 1.f));
 			const float Fade = (P.FadeIn > 0.f ? FMath::Min(T / P.FadeIn, 1.f) : 1.f) * FMath::Min((1.f - T) * 2.5f, 1.f);
-			const float Values[Floats] = { P.Color.R, P.Color.G, P.Color.B, P.Color.A * (P.Age > 0.f || List == &Batch.Once ? Fade : 0.f), T * LastFrame };
+			const float Values[Floats] = { P.Color.R, P.Color.G, P.Color.B, P.Color.A * (P.Age > 0.f || List == &Batch.Once ? Fade : 0.f), T * LastFrame, P.Seed };
 			FMemory::Memcpy(&Colors[Index * Floats], Values, sizeof(Values));
 			++Index;
 		}
@@ -280,7 +290,17 @@ void AFx::Explosion(const FVector2D& At, float Radius, const FLinearColor& Color
 	const float Pale = 0.75f * FMath::Min3(Color.R, Color.G, Color.B), Full = FMath::Max3(Color.R, Color.G, Color.B);
 	const FLinearColor Deep = (Color - FLinearColor(Pale, Pale, Pale, 0.f)) * (Full / FMath::Max(Full - Pale, 0.01f)); // Pale colours burn out to white.
 	const float Turn = FMath::FRandRange(0.f, 360.f);
-	for (int32 i = 0; i < 4; ++i) // One big painted blast, then small ones that roll out of it.
+	if (UArt::Get(this).IsSolid())
+	{
+		Blaze(At, FVector2D(0.f, Radius * 0.35f), Radius * 3.5f, 1.5f, Deep);
+		for (int32 i = 0; i < 4; ++i)
+		{
+			const float Way = FMath::DegreesToRadians(Turn + i * 90.f + FMath::FRandRange(-25.f, 25.f));
+			const FVector2D Out(FMath::Cos(Way), FMath::Sin(Way));
+			Blaze(At + Out * Radius * 0.5f, Out * Radius * 1.1f + FVector2D(0.f, Radius * 0.4f), Vary(Radius * 1.7f, 0.25f), Vary(1.1f, 0.2f), Deep, 0.04f * i);
+		}
+	}
+	else for (int32 i = 0; i < 4; ++i) // One big painted blast, then small ones that roll out of it.
 	{
 		const float Way = FMath::DegreesToRadians(Turn + i * 120.f);
 		FParticle Blast;
@@ -302,14 +322,14 @@ void AFx::Explosion(const FVector2D& At, float Radius, const FLinearColor& Color
 	Rays.Angle = Turn;
 	Rays.StartSize = Radius * 1.6f;
 	Rays.EndSize = Radius * 3.9f;
-	Rays.Color = Light(FMath::Lerp(Color, FLinearColor(1.f, .75f, .35f), .5f), 0.8f * Dim);
+	Rays.Color = Light(FMath::Lerp(Color, FLinearColor(1.f, .75f, .35f), .5f), (UArt::Get(this).IsSolid() ? 0.35f : 0.8f) * Dim);
 	Emit(EFx::Burst, Rays);
 	FParticle Core;
 	Core.Position = At;
 	Core.Life = 0.3f;
 	Core.StartSize = Radius * 1.2f;
 	Core.EndSize = Radius * 2.4f;
-	Core.Color = FMath::Lerp(FLinearColor(0.8f, 0.62f, 0.4f), Color, 0.45f).CopyWithNewOpacity(0.25f * Dim);
+	Core.Color = FMath::Lerp(FLinearColor(0.8f, 0.62f, 0.4f), Color, 0.45f).CopyWithNewOpacity((UArt::Get(this).IsSolid() ? 0.1f : 0.25f) * Dim);
 	Emit(EFx::Glow, Core);
 	Core.Life = 0.55f;
 	Core.Color = Light(Color, 0.25f * Dim);
@@ -322,7 +342,7 @@ void AFx::Explosion(const FVector2D& At, float Radius, const FLinearColor& Color
 		Ring.StartSize = Radius * 0.3f;
 		Ring.EndSize = Radius * 2.4f;
 		Ring.Color = Light(Color, 1.1f);
-		Ring.Color.A = 0.7f * Dim;
+		Ring.Color.A = (UArt::Get(this).IsSolid() ? 0.25f : 0.7f) * Dim; // Real fire needs no painted swirl on top.
 		Emit(EFx::Ring, Ring);
 	}
 	for (int32 i = 0; i < 26; ++i)

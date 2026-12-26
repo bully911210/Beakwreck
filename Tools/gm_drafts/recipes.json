@@ -696,6 +696,7 @@
 			"hint": "Land on the pad for the high gate",
 			"rewardId": "trail-ruby-stars",
 			"landscape": "dawn",
+			"solid": true,
 			"slot": 26,
 			"step": "steady",
 			"techniques": [

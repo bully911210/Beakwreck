@@ -90,7 +90,8 @@ UBoxComponent* AGate::AddPillar(const FString& World, const FLookDef& Look, floa
 	const float Trim = Info.Core.Min.Y * Tall;
 	const float Side = (Info.Core.GetCenter().X - 0.5f) * SpriteWidth;
 	const float Painted = ToZ - FromZ + (bHanging ? SquareScreenExtra : 0.f);
-	for (float Covered = 0.f; Covered < Painted; Covered += Tall * 0.97f)
+	const float Step = UArt::Get(this).IsSolid() ? 0.89f : 0.97f; // Solid pillars grow into each other, so no cut end shows.
+	for (float Covered = 0.f; Covered < Painted; Covered += Tall * Step)
 	{
 		USprite* Sprite = USprite::Add(this, Name, FVector2D(SpriteWidth, Tall), Layer::Gate);
 		const float Z = bHanging ? FromZ - Trim + Tall * 0.5f + Covered : ToZ + Trim - Tall * 0.5f - Covered;
@@ -196,6 +197,7 @@ void AStage::Dress(const FLevelDef& Level, const FWorldDef& InWorld)
 	Mist.Reset();
 	Fx->Clear();
 	Fx->Haze = Hex(World.Dust);
+	SetSolid(Level, Paintwork.bSolid && Level.SlingZ > 0.f);
 
 	float RightEdge = 1500.f;
 	for (const FBlockDef& Block : Level.Blocks)
@@ -204,10 +206,10 @@ void AStage::Dress(const FLevelDef& Level, const FWorldDef& InWorld)
 	}
 	const float Mirrored = Paintwork.bFlip ? -1.f : 1.f;
 	const float SkyX = 1000.f + StageSlide(Paintwork.SkyShift, float(SkySize.X), SkyDepth, RightEdge);
-	const auto FinishSky = [&Paintwork](USprite& Sky)
+	const auto FinishSky = [this, &Paintwork](USprite& Sky)
 	{
 		StageRecolour(&Sky, Paintwork, StageLookTint(Paintwork.SkyTint));
-		Sky.Set(TEXT("Lit"), SkyLit);
+		Sky.Set(TEXT("Lit"), SkyLit); Sky.Set(TEXT("Soft"), bSolid ? 2.2f : 0.f);
 	};
 	PaintWide(TEXT("bg_") + World.Id, FVector2D(SkyX, 640.f), SkyDepth, SkySize, Layer::Sky, Mirrored, 0.f, FinishSky);
 	// The same sky upside down above it, for nearly square screens. It overlaps a little, so no line of nothing shows between them.
@@ -215,10 +217,10 @@ void AStage::Dress(const FLevelDef& Level, const FWorldDef& InWorld)
 	if (UArt::Get(this).Has(TEXT("far_") + World.Id))
 	{
 		const float FarX = 1000.f + StageSlide(Paintwork.SkyShift * 0.8f, float(FarSize.X), FarDepth, RightEdge);
-		PaintWide(TEXT("far_") + World.Id, FVector2D(FarX, 760.f), FarDepth, FarSize, Layer::Far, Mirrored, 0.f, [&Paintwork](USprite& Far)
+		PaintWide(TEXT("far_") + World.Id, FVector2D(FarX, 760.f), FarDepth, FarSize, Layer::Far, Mirrored, 0.f, [this, &Paintwork](USprite& Far)
 		{
 			StageRecolour(&Far, Paintwork, StageLookTint(Paintwork.SkyTint));
-			Far.Set(TEXT("Lit"), FarLit);
+			Far.Set(TEXT("Lit"), FarLit); Far.Set(TEXT("Soft"), bSolid ? 1.8f : 0.f);
 		});
 	}
 	// Mist lies between the layers and pushes each one back.
@@ -237,32 +239,34 @@ void AStage::Dress(const FLevelDef& Level, const FWorldDef& InWorld)
 	const FVector2D Hills = MiddleSize * FMath::Max(Paintwork.MidScale, 0.5f) * Taller;
 	const float HillX = 1000.f + StageSlide(Paintwork.MidShift, float(Hills.X), MiddleDepth, RightEdge);
 	const float HillZ = 860.f + float(Hills.Y - MiddleSize.Y) * 0.5f + FMath::Min(Paintwork.MidLift, 0.f);
-	PaintWide(TEXT("mid_") + World.Id, FVector2D(HillX, HillZ), MiddleDepth, Hills, Layer::Middle, Mirrored, 0.f, [&Paintwork](USprite& Middle)
+	PaintWide(TEXT("mid_") + World.Id, FVector2D(HillX, HillZ), MiddleDepth, Hills, Layer::Middle, Mirrored, 0.f, [this, &Paintwork](USprite& Middle)
 	{
 		StageRecolour(&Middle, Paintwork, StageLookTint(Paintwork.MidTint));
-		Middle.Set(TEXT("Lit"), MiddleLit);
+		Middle.Set(TEXT("Lit"), MiddleLit); Middle.Set(TEXT("Soft"), bSolid ? 1.3f : 0.f);
 	});
 
+	constexpr float FrontEdge = -160.f; // A solid world's earth starts in front of the action.
+	const float GroundDepth = bSolid ? FrontEdge : 0.f;
 	const FString Ground = TEXT("ground_") + World.Id;
 	const FSpriteInfo Info = UArt::Get(this).Info(Ground);
 	const float Deep = GroundTile / Info.Aspect;
 	for (int32 i = -2; i <= 3; ++i)
 	{
 		// Every second tile is mirrored, so the joins always match.
-		USprite* Tile = Paint(Ground, FVector2D(GroundTile * i, -(0.5f - Info.Core.Min.Y) * Deep), 0.f, FVector2D(GroundTile, Deep), Layer::Ground, i % 2 ? -1.f : 1.f);
+		USprite* Tile = Paint(Ground, FVector2D(GroundTile * i, -(0.5f - Info.Core.Min.Y) * Deep), GroundDepth, FVector2D(GroundTile, Deep), Layer::Ground, i % 2 ? -1.f : 1.f);
 		StageRecolour(Tile, Paintwork, StageLookTint(Paintwork.GroundTint));
 		// The same earth upside down below it, for nearly square screens. Half a turn plus a mirror only swaps top and bottom.
-		USprite* Below = Paint(Ground, FVector2D(GroundTile * i, -(1.5f - Info.Core.Min.Y) * Deep + 4.f), 0.f, FVector2D(GroundTile, Deep), Layer::Ground - 1, i % 2 ? 1.f : -1.f, 180.f);
+		USprite* Below = Paint(Ground, FVector2D(GroundTile * i, -(1.5f - Info.Core.Min.Y) * Deep + 4.f), GroundDepth, FVector2D(GroundTile, Deep), Layer::Ground - 1, i % 2 ? 1.f : -1.f, 180.f);
 		StageRecolour(Below, Paintwork, StageLookTint(Paintwork.GroundTint));
 	}
 	for (const FDecoDef& Deco : Level.Decos)
 	{
 		const bool bNear = Deco.Layer >= 2;
-		const float Depth = Deco.Layer == 0 ? 60.f : bNear ? -1300.f : -20.f;
+		const float Depth = bNear ? -1300.f : Deco.Layer == 0 ? (bSolid ? 330.f : 60.f) : (bSolid ? 170.f : -20.f);
 		const FVector2D At(Deco.X, Deco.Z + Deco.Height * 0.46f);
 		const float Mirror = FMath::Fmod(FMath::Abs(Deco.X), 2.f) < 1.f ? 1.f : -1.f; // Odd positions face the other way.
 		USprite* Sprite = Paint(Deco.Sprite, At, Depth, FVector2D(0.f, Deco.Height), Deco.Layer == 0 ? Layer::Behind : bNear ? Layer::Near : Layer::Front, Mirror);
-		FLinearColor Depthwise = Deco.Layer == 0 ? FLinearColor(0.72f, 0.76f, 0.84f) : FLinearColor::White;
+		FLinearColor Depthwise = Deco.Layer == 0 && !bSolid ? FLinearColor(0.72f, 0.76f, 0.84f) : FLinearColor::White;
 		if (bNear)
 		{
 			const FLinearColor Shade = Hex(World.Shade);
@@ -287,7 +291,7 @@ void AStage::Dress(const FLevelDef& Level, const FWorldDef& InWorld)
 	Paint(TEXT("slingshot"), FVector2D(Rest.X, Rest.Y * 0.53f), 0.f, FVector2D(0.f, Rest.Y * 1.2f), Layer::SlingBack + 1);
 	for (const int32 Order : { int32(Layer::SlingBack), int32(Layer::SlingFront) })
 	{
-		USprite* Band = Paint(TEXT("fx_band"), Rest, 0.f, FVector2D(100.f, 100.f), Order);
+		USprite* Band = Paint(TEXT("fx_band"), Rest, !bSolid ? 0.f : Order == Layer::SlingBack ? 42.f : -72.f, FVector2D(100.f, 100.f), Order);
 		Band->Tint(Order == Layer::SlingBack ? FLinearColor(0.10f, 0.03f, 0.05f) : FLinearColor(0.22f, 0.06f, 0.07f));
 		Sling.Add(Band);
 	}
@@ -361,7 +365,10 @@ void AStage::Tick(float DeltaSeconds)
 	if (!World.Id.IsEmpty())
 	{
 		DrawMist();
-		DrawShade();
+		if (!bSolid)
+		{
+			DrawShade();
+		}
 		DrawAir(DeltaSeconds);
 		DrawWind(DeltaSeconds);
 	}
@@ -509,6 +516,7 @@ void AStage::UpdateCamera(float DeltaSeconds)
 	const float Blend = 1.f - FMath::Exp(-Glide * DeltaSeconds);
 	Centre = FMath::Lerp(Centre, WantedCentre, Blend);
 	Width = FMath::Lerp(Width, WantedWidth, Blend);
+	Turned = bSolid ? FMath::Lerp(Turned, WantedTurn, 1.f - FMath::Exp(-TurnGlide * DeltaSeconds)) : 0.f;
 	Trauma = FMath::Max(0.f, Trauma - DeltaSeconds * 1.7f);
 	const float Force = Trauma * Trauma;
 	const float T = Clock * 23.f;
@@ -519,7 +527,13 @@ void AStage::UpdateCamera(float DeltaSeconds)
 	const float Seen = Width * StepBack * ScreenShape / Shape;
 	const FVector2D Jitter = FVector2D(FMath::PerlinNoise1D(T), FMath::PerlinNoise1D(T + 71.3f)) * Force * Width * 0.045f;
 	const float Roll = FMath::PerlinNoise1D(T + 139.7f) * Force * 3.2f;
-	Camera->SetActorLocationAndRotation(FVector(Centre.X + Jitter.X, Width * StepBack * DistancePerWidth, Centre.Y + Jitter.Y), FRotator(0.f, -90.f, Roll));
+	const float Away = Width * StepBack * DistancePerWidth, Around = FMath::DegreesToRadians(Turned);
+	const float Above = FMath::Abs(Around) * 0.45f; // It rises a little as it turns, to look down on the meadow.
+	const FVector Arm(FMath::Sin(Around) * FMath::Cos(Above), FMath::Cos(Around) * FMath::Cos(Above), FMath::Sin(Above));
+	Camera->SetActorLocationAndRotation(FVector(Centre.X + Jitter.X, 0.f, Centre.Y + Jitter.Y) + Arm * Away,
+		FRotator(-FMath::RadiansToDegrees(Above), -90.f - Turned, Roll));
+
+	Fx->Eye = Camera->GetActorLocation();
 
 	ShockAge += DeltaSeconds;
 	const float Phase = FMath::Clamp(ShockAge / ShockSeconds, 0.f, 1.f);

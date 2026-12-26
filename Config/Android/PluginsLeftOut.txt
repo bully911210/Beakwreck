@@ -213,7 +213,6 @@ PluginBrowser
 PluginToolset
 PluginUtils
 PortableObjectFileDataSource
-ProceduralMeshComponent
 PropertyAccessEditor
 PropertyAccessNode
 PropertyBindingUtils

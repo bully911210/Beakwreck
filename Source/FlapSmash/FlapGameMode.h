@@ -53,6 +53,9 @@ public:
 	void RunOn();
 	void TestRun(const TArray<FString>& Powers, const TMap<FString, int32>& Stacks);
 	int32 BestRun() const;
+	/** True until the player has used a power a few times. */
+	bool TeachesPowers() const;
+	void Save();
 	/** The powers that fire together: the worn one, or all of the run's. */
 	TArray<FString> PowersNow() const;
 	int32 PowerUsesLeft() const;
@@ -204,7 +207,6 @@ private:
 	void DrawAim();
 	void Popup(const FVector2D& At, const FString& Text, const FLinearColor& Color, float Size, bool bCheer = false);
 	void SlowMo(float Scale, float RealSeconds);
-	void Save();
 	TArray<ABlock*> Blocks() const;
 
 	UPROPERTY() TArray<TObjectPtr<AActor>> LevelActors;

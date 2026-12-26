@@ -9,6 +9,7 @@
 #include "FlapGameMode.h"
 #include "FlapTouch.h"
 #include "GameFramework/GameUserSettings.h"
+#include "Kismet/KismetSystemLibrary.h"
 
 namespace
 {
@@ -388,6 +389,15 @@ void AFlapHUD::DrawPreview(AFlapGameMode& Mode, const FVector2D& Centre, float S
 
 // ---------------------------------------------------------------- pause
 
+void AFlapHUD::QuitGame()
+{
+	if (AFlapGameMode* Mode = GetWorld()->GetAuthGameMode<AFlapGameMode>())
+	{
+		Mode->Save();
+	}
+	UKismetSystemLibrary::QuitGame(this, PlayerOwner, EQuitPreference::Quit, false);
+}
+
 void AFlapHUD::DrawPause(AFlapGameMode& Mode)
 {
 	const float In = float(FPlatformTime::Seconds() - PausedAt);
@@ -423,7 +433,10 @@ void AFlapHUD::DrawPause(AFlapGameMode& Mode)
 	{
 		return; // A phone game always fills the screen.
 	}
-	Button(TEXT("FULLSCREEN"), FVector2D(X, 840.f + Drop), 92.f, []()
+	Button(TEXT("QUIT GAME"), FVector2D(X + 215.f, 840.f + Drop), 80.f, [this]() { QuitGame(); }, Pop);
+	const UGameUserSettings* Now = GEngine->GetGameUserSettings();
+	const bool bWindow = Now && Now->GetFullscreenMode() == EWindowMode::Windowed;
+	Button(bWindow ? TEXT("FULLSCREEN") : TEXT("WINDOW"), FVector2D(X - 215.f, 840.f + Drop), 80.f, []()
 		{
 			UGameUserSettings* Settings = GEngine->GetGameUserSettings();
 			if (!Settings)

@@ -142,6 +142,17 @@ Distances are centimetres, the ground is Z = 0, and block positions are their ce
 
 The storybook paintings are in `Art/masters`. Recordings and older pictures are in `Art/raw`. `Tools/build_art.py <folder>` cuts, grades and measures them, and `Tools/import_assets.py <folder>`, run in Unreal, turns them into assets.
 
+### Solid levels
+
+`"bSolid": true` in the `look` of a level swaps its flat pictures for real shapes with sunlight, shadows, broken pieces and fire that lights the scene. Only Hopscotch Hill (level 26) uses it so far, and only the meadow has shapes. To make them again:
+
+```
+python Tools/build_art.py Saved/GameArt       # cuts the paintings
+python Tools/build_solids.py Saved/GameArt    # turns them into rounded shapes, normal maps and broken pieces
+```
+
+Then run `Tools/import_solids.py <project>/Saved/GameArt/solid` in Unreal. After a fresh clone, run it once with `M_Solid` instead of the folder: it copies the sky light out of the engine, which is not in this repository. `build_art.py` also rewrites `Content/Data/Palettes.json`.
+
 ## Checking levels
 
 These checks cover the game:
@@ -164,6 +175,7 @@ To drive the bot yourself, run the game with `-AutoPlay`. It plays, logs each re
 - `-Equip=ember-comet` (or any reward id in the catalog) gives it a reward.
 - `-WildRun` plays a whole Wild Run.
 - `-Stories=1-25` plays those cutscenes, and `-StoryCheck` proves the rules around them: skipping, seen once, replay and endings.
+- `-StartLevel=26`, without `-AutoPlay`, opens one level for you to play, numbered as on the map.
 - `-ShowScreen=map` (or `locker`, `pause`) with `-Page=0` takes a picture of a menu.
 - `-nullrhi -benchmark -fps=60` runs it fast with no window. Add `-nothreading -dpcvars=p.Chaos.Solver.Deterministic=1` to make every attempt repeat exactly.
 

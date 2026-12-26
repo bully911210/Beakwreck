@@ -100,26 +100,29 @@ void AFlapGameMode::StartPlay()
 	SetUpScreen();
 	Stage = GetWorld()->SpawnActor<AStage>();
 	ShowTitle();
+	int32 First = 0;
+	if (!bAutoPlay && !UE_BUILD_SHIPPING && FParse::Value(FCommandLine::Get(), TEXT("StartLevel="), First) && Levels.IsValidIndex(First - 1))
+	{
+		StartLevel(First - 1); // A shortcut can open one level straight away, numbered as on the map.
+	}
 	if (bAutoPlay)
 	{
 		GetWorld()->SpawnActor<AAutoPlayer>();
 	}
 }
 
-/** The first start fills the screen at its own resolution, whatever an older version had saved. */
+/** Every start fills the screen. A window only lasts until the game closes. */
 void AFlapGameMode::SetUpScreen()
 {
 	UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
-	if (!Settings || FlapTouch::IsOn() || !bPersist || Progress->bScreenSet || !FApp::IsGame() || GetWorld()->WorldType != EWorldType::Game)
+	if (!Settings || FlapTouch::IsOn() || !bPersist || !FApp::IsGame() || GetWorld()->WorldType != EWorldType::Game)
 	{
 		return;
 	}
 	Settings->SetFullscreenMode(EWindowMode::WindowedFullscreen);
 	Settings->SetScreenResolution(Settings->GetDesktopResolution());
 	Settings->SetVSyncEnabled(true); // No torn frames.
-	Settings->ApplySettings(false);
-	Progress->bScreenSet = true;
-	Save();
+	Settings->ApplySettings(true); // -windowed and -ResX= on the command line still win.
 }
 
 void AFlapGameMode::Enter(EFlapState NewState)
@@ -539,6 +542,11 @@ void AFlapGameMode::DrawTrail(float DeltaSeconds)
 	const FVector2D Now = Bird->Spot();
 	constexpr float Step = 26.f;
 	const FRewardDef* Trail = Worn(TEXT("trail"));
+	const bool bRibbon = UArt::Get(this).IsSolid();
+	if (bRibbon)
+	{
+		Stage->Fx->Trail(Now, Trail ? Hex(Trail->Color) : FLinearColor(1.f, 0.72f, 0.36f), 92.f);
+	}
 	const EFx Kind = Trail ? TrailFx(Trail->Particle) : EFx::Dot;
 	if (FVector2D::Distance(Now, TrailSpot) > 900.f)
 	{
@@ -554,13 +562,19 @@ void AFlapGameMode::DrawTrail(float DeltaSeconds)
 		Dot.Color = FLinearColor(1.f, 0.96f, 0.86f, 0.30f);
 		if (!Trail)
 		{
-			Stage->Fx->Emit(EFx::Dot, Dot);
+			if (!bRibbon)
+			{
+				Stage->Fx->Emit(EFx::Dot, Dot);
+			}
 			continue;
 		}
 		bSecondColor = !bSecondColor && !Trail->Color2.IsEmpty();
 		const FLinearColor Color = Hex(bSecondColor ? Trail->Color2 : Trail->Color);
 		Dot.Color = Color.CopyWithNewOpacity(0.28f);
-		Stage->Fx->Emit(EFx::Dot, Dot);
+		if (!bRibbon)
+		{
+			Stage->Fx->Emit(EFx::Dot, Dot);
+		}
 		if (FMath::RandHelper(Kind == EFx::Ring || Kind == EFx::Feather ? 4 : 2) == 0)
 		{
 			const float Bright = Kind == EFx::Star || Kind == EFx::Glow || Kind == EFx::Ring ? 1.7f : 1.f;
@@ -814,9 +828,13 @@ void AFlapGameMode::BreakBlock(ABlock* Block)
 	const FMaterialDef Material = Block->Material;
 	const FVector2D Size = Block->Size;
 	UArt& Art = UArt::Get(this);
+	const FVector2D Push(V.X, V.Z);
+	if (!bVillain)
+	{
+		Stage->Crumble(*Block, Push);
+	}
 	Block->Health = 0.f;
 	Block->Destroy();
-	const FVector2D Push(V.X, V.Z);
 	if (bVillain)
 	{
 		Art.Play(TEXT("yelp"), 1.f, Kind == EBlockKind::King ? 0.6f : 0.9f);
@@ -1133,31 +1151,37 @@ void AFlapGameMode::FrameLevel(float From, float Speed, bool bJump)
 
 void AFlapGameMode::UpdateView()
 {
+	// Degrees around the action. It is straight again before the player aims.
+	constexpr float Opening = 15.f, Chasing = -4.f, Finale = -17.f, Resting = -7.f;
 	switch (State)
 	{
 	case EFlapState::Intro:
+		Stage->Swing(StateClock > IntroSeconds * 0.3f ? 0.f : Opening, 3.f, StateClock < IntroSeconds * 0.3f);
 		if (StateClock > IntroSeconds * 0.45f)
 		{
 			FrameLevel(LeftEdge, 3.2f);
 		}
 		break;
 	case EFlapState::Aiming:
+		Stage->Swing(0.f, 7.f);
 		FrameLevel(LeftEdge, 3.2f);
 		break;
 	case EFlapState::Flying:
 		// Closes in from behind as the bird gets near, so the villains are in the picture all the way.
+		Stage->Swing(Chasing, 1.6f);
 		FrameLevel(Bird ? float(Bird->Spot().X) - 800.f : LeftEdge, 3.4f);
 		break;
 	case EFlapState::Settling:
 		FrameLevel(RightEdge, 2.f);
 		break;
 	case EFlapState::Won:
+		Stage->Swing(StateClock < 1.f ? Finale : Resting, StateClock < 1.f ? 2.6f : 0.9f);
 		Stage->Frame(FocusSpot + FVector2D(0.f, 60.f), StateClock < 1.f ? 1150.f : 1900.f, StateClock < 1.f ? 7.f : 1.6f);
 		if (StateClock > 1.f && FMath::RandHelper(7) == 0)
 		{
 			Stage->Fx->Sparkle(FocusSpot + FVector2D(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(0.f, 700.f)), Gold, 5, 380.f);
 		}
 		break;
-	default: break;
+	default: Stage->Swing(0.f, 3.f); break;
 	}
 }
