@@ -15,8 +15,6 @@
 
 namespace
 {
-	constexpr float FieldOfView = 30.f;
-	constexpr float DistancePerWidth = 1.8660254f; // 0.5 / tan(15 degrees)
 	constexpr float ScreenShape = 9.f / 16.f;
 	constexpr float PillarWidth = 150.f;
 	constexpr float GroundTile = 2800.f;
@@ -134,7 +132,7 @@ void AStage::BeginPlay()
 	Fx = GetWorld()->SpawnActor<AFx>();
 	Camera = GetWorld()->SpawnActor<ACameraActor>(FVector(1000.f, 5600.f, 700.f), FRotator(0.f, -90.f, 0.f));
 	UCameraComponent* View = Camera->GetCameraComponent();
-	View->SetFieldOfView(FieldOfView);
+	View->SetFieldOfView(FStageView::FieldOfView);
 	View->SetConstraintAspectRatio(false);
 
 	// The paintings already hold the final colours, so the film look is switched off and only light effects bloom.
@@ -316,26 +314,24 @@ void AStage::DrawSling(const FVector2D& Rest, const FVector2D& Bird, bool bLoade
 void AStage::Frame(const FVector2D& InCentre, float InWidth, float Speed, bool bJump)
 {
 	const float HalfHeight = InWidth * ScreenShape * 0.5f;
-	WantedWidth = InWidth;
-	WantedCentre = FVector2D(InCentre.X, FMath::Max(InCentre.Y, HalfHeight - 250.f)); // Never look far below the ground.
+	Wanted.Width = InWidth;
+	Wanted.Centre = FVector2D(InCentre.X, FMath::Max(InCentre.Y, HalfHeight - 250.f)); // Never look far below the ground.
 	Glide = Speed;
 	if (bJump)
 	{
-		Centre = WantedCentre;
-		Width = WantedWidth;
+		Seen.Centre = Wanted.Centre;
+		Seen.Width = Wanted.Width;
 	}
 }
 
 bool AStage::Shows(const FVector2D& At, const FVector2D& Half) const
 {
-	const FVector2D Reach = (At - WantedCentre).GetAbs() + Half;
-	return Reach.X <= WantedWidth * 0.5f && Reach.Y <= WantedWidth * ScreenShape * 0.5f;
+	return Wanted.Shows(At, Half, bSolid ? float(Half.X) * 0.5f : 0.f);
 }
 
 FVector2D AStage::OnScreen(const FVector2D& At, float Shape) const
 {
-	const float Tall = WantedWidth * FlapRules::StepBack(Shape) * ScreenShape;
-	return FVector2D(0.5 + (At.X - WantedCentre.X) * Shape / Tall, 0.5 - (At.Y - WantedCentre.Y) / Tall);
+	return Wanted.OnScreen(At, Shape);
 }
 
 void AStage::Shock(const FVector2D& At, float Strength)
@@ -429,7 +425,7 @@ void AStage::DrawAir(float DeltaSeconds)
 	for (int32 i = 0; i < 4 && World.RayStrength > 0.f; ++i)
 	{
 		const float Pulse = 0.65f + 0.35f * FMath::Sin(Clock * 0.45f + i * 1.9f);
-		Fx->Draw(EFx::Ray, FVector2D(Centre.X * 0.35f + 100.f + i * 760.f, 1150.f), 2500.f,
+		Fx->Draw(EFx::Ray, FVector2D(Seen.Centre.X * 0.35f + 100.f + i * 760.f, 1150.f), 2500.f,
 			FLinearColor(Glow.R, Glow.G, Glow.B, World.RayStrength * Pulse), -26.f + i * 2.f, 0.20f + 0.05f * (i % 3));
 	}
 
@@ -437,9 +433,9 @@ void AStage::DrawAir(float DeltaSeconds)
 	const float Every = bSnow ? 0.022f : bPetals ? 0.11f : 0.05f;
 	for (AirDue += DeltaSeconds; AirDue > Every; AirDue -= Every)
 	{
-		const float Half = Width * 0.6f;
+		const float Half = Seen.Width * 0.6f;
 		FParticle P;
-		P.Position = Centre + FVector2D(FMath::FRandRange(-Half, Half), FMath::FRandRange(-Half, Half) * 0.55f);
+		P.Position = Seen.Centre + FVector2D(FMath::FRandRange(-Half, Half), FMath::FRandRange(-Half, Half) * 0.55f);
 		P.FadeIn = 0.25f;
 		P.Life = FMath::FRandRange(3.f, 6.f);
 		P.Color = Glow;
@@ -514,9 +510,11 @@ void AStage::DrawWind(float DeltaSeconds)
 void AStage::UpdateCamera(float DeltaSeconds)
 {
 	const float Blend = 1.f - FMath::Exp(-Glide * DeltaSeconds);
-	Centre = FMath::Lerp(Centre, WantedCentre, Blend);
-	Width = FMath::Lerp(Width, WantedWidth, Blend);
-	Turned = bSolid ? FMath::Lerp(Turned, WantedTurn, 1.f - FMath::Exp(-TurnGlide * DeltaSeconds)) : 0.f;
+	const float TurnBlend = 1.f - FMath::Exp(-TurnGlide * DeltaSeconds);
+	Seen.Centre = FMath::Lerp(Seen.Centre, Wanted.Centre, Blend);
+	Seen.Width = FMath::Lerp(Seen.Width, Wanted.Width, Blend);
+	Seen.Turn = FMath::Lerp(Seen.Turn, Wanted.Turn, TurnBlend);
+	Seen.Tilt = FMath::Lerp(Seen.Tilt, Wanted.Tilt, TurnBlend);
 	Trauma = FMath::Max(0.f, Trauma - DeltaSeconds * 1.7f);
 	const float Force = Trauma * Trauma;
 	const float T = Clock * 23.f;
@@ -524,22 +522,17 @@ void AStage::UpdateCamera(float DeltaSeconds)
 	// one would lose its sides and the slingshot with them, so the camera steps back until the full width fits.
 	const float Shape = StageRealShape();
 	const float StepBack = FlapRules::StepBack(Shape);
-	const float Seen = Width * StepBack * ScreenShape / Shape;
-	const FVector2D Jitter = FVector2D(FMath::PerlinNoise1D(T), FMath::PerlinNoise1D(T + 71.3f)) * Force * Width * 0.045f;
+	const FVector2D Jitter = FVector2D(FMath::PerlinNoise1D(T), FMath::PerlinNoise1D(T + 71.3f)) * Force * Seen.Width * 0.045f;
 	const float Roll = FMath::PerlinNoise1D(T + 139.7f) * Force * 3.2f;
-	const float Away = Width * StepBack * DistancePerWidth, Around = FMath::DegreesToRadians(Turned);
-	const float Above = FMath::Abs(Around) * 0.45f; // It rises a little as it turns, to look down on the meadow.
-	const FVector Arm(FMath::Sin(Around) * FMath::Cos(Above), FMath::Cos(Around) * FMath::Cos(Above), FMath::Sin(Above));
-	Camera->SetActorLocationAndRotation(FVector(Centre.X + Jitter.X, 0.f, Centre.Y + Jitter.Y) + Arm * Away,
-		FRotator(-FMath::RadiansToDegrees(Above), -90.f - Turned, Roll));
+	Camera->SetActorLocationAndRotation(FVector(Seen.Centre.X + Jitter.X, 0.f, Seen.Centre.Y + Jitter.Y) + Seen.Arm() * (Seen.Width * StepBack * FStageView::DistancePerWidth), Seen.Facing(Roll));
 
 	Fx->Eye = Camera->GetActorLocation();
 
 	ShockAge += DeltaSeconds;
 	const float Phase = FMath::Clamp(ShockAge / ShockSeconds, 0.f, 1.f);
-	const FVector2D Screen = (ShockAt - Centre) / FVector2D(Seen, Seen * Shape);
+	const FVector2D Screen = Seen.OnScreen(ShockAt, Shape);
 	const float Fade = FMath::Square(1.f - Phase) * ShockStrength;
-	Lens->SetVectorParameterValue(TEXT("Wave"), FLinearColor(0.5f + Screen.X, 0.5f - Screen.Y, 0.05f + Phase * 0.75f, Fade * 0.05f));
+	Lens->SetVectorParameterValue(TEXT("Wave"), FLinearColor(Screen.X, Screen.Y, 0.05f + Phase * 0.75f, Fade * 0.05f));
 	Lens->SetScalarParameterValue(TEXT("Split"), Fade * 0.011f);
 	const FLinearColor Shade = Hex(World.Shade);
 	Lens->SetVectorParameterValue(TEXT("Shade"), FLinearColor(Shade.R, Shade.G, Shade.B, 0.26f));

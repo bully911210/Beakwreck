@@ -1105,6 +1105,30 @@ void AFlapGameMode::Tick(float DeltaSeconds)
 	UpdateView();
 }
 
+float AFlapGameMode::StepBackForAngle(const FVector2D& Middle, float Across) const
+{
+	if (!Stage->IsSolid())
+	{
+		return Across;
+	}
+	// Seen at an angle, one side is nearer and leaves the picture sooner. Step back until every villain, and the bird that waits, fits again.
+	constexpr float Step = 1.03f, Room = 0.03f;
+	constexpr int32 Most = 30;
+	FStageView View = Stage->Goal();
+	View.Centre = Middle;
+	View.Width = Across;
+	const auto Fits = [&]
+	{
+		return !Blocks().ContainsByPredicate([&](const ABlock* Block) { return Block->IsVillain() && Block->Spot().X < RightEdge + EscapeRoom && Block->Spot().Y < 1500.f && !View.Shows(Block->Spot(), Block->Size * 0.5f, float(Block->Size.X) * 0.25f, Room); })
+			&& (State != EFlapState::Aiming || View.Shows(SlingSpot() + Pull, FVector2D(FlapRules::BirdRadius), FlapRules::BirdRadius, Room));
+	};
+	for (int32 i = 0; i < Most && !Fits(); ++i)
+	{
+		View.Width *= Step;
+	}
+	return View.Width;
+}
+
 void AFlapGameMode::FrameLevel(float From, float Speed, bool bJump)
 {
 	constexpr float ScreenShape = 9.f / 16.f, Bottom = -60.f, Ceiling = 1900.f, Closest = 1900.f; // The ground stays in the picture.
@@ -1146,42 +1170,50 @@ void AFlapGameMode::FrameLevel(float From, float Speed, bool bJump)
 	const float Middle = FMath::Max(Right - Across * 0.5f, LeftEdge + Across * 0.5f);
 	// Leans in as the sling is pulled. The edge moves by less than the room beside the villains.
 	const float Lean = State == EFlapState::Aiming ? float(Pull.Size()) : 0.f;
-	Stage->Frame(FVector2D(Middle - Lean * 0.25f, High), Across - Lean * 0.35f, Speed, bJump);
+	const FVector2D Look(Middle - Lean * 0.25f, High);
+	Stage->Frame(Look, StepBackForAngle(Look, Across - Lean * 0.35f), Speed, bJump);
 }
 
 void AFlapGameMode::UpdateView()
 {
-	// Degrees around the action. It is straight again before the player aims.
-	constexpr float Opening = 15.f, Chasing = -4.f, Finale = -17.f, Resting = -7.f;
+	// Degrees around the action and above it. A solid level is always seen at an angle, also while the player aims.
+	static const FVector2f Playing = []
+	{
+		FVector2f Angle(-20.f, 9.f);
+		FParse::Value(FCommandLine::Get(), TEXT("-LookTurn="), Angle.X); // To try other angles.
+		FParse::Value(FCommandLine::Get(), TEXT("-LookTilt="), Angle.Y);
+		return Angle;
+	}();
+	constexpr float Opening = 24.f, Finale = -34.f, FinaleTilt = 13.f;
 	switch (State)
 	{
 	case EFlapState::Intro:
-		Stage->Swing(StateClock > IntroSeconds * 0.3f ? 0.f : Opening, 3.f, StateClock < IntroSeconds * 0.3f);
+		Stage->Swing(StateClock > IntroSeconds * 0.3f ? Playing.X : Opening, Playing.Y, 3.f, StateClock < IntroSeconds * 0.3f);
 		if (StateClock > IntroSeconds * 0.45f)
 		{
 			FrameLevel(LeftEdge, 3.2f);
 		}
 		break;
 	case EFlapState::Aiming:
-		Stage->Swing(0.f, 7.f);
+		Stage->Swing(Playing.X, Playing.Y, 7.f);
 		FrameLevel(LeftEdge, 3.2f);
 		break;
 	case EFlapState::Flying:
 		// Closes in from behind as the bird gets near, so the villains are in the picture all the way.
-		Stage->Swing(Chasing, 1.6f);
+		Stage->Swing(Playing.X, Playing.Y, 1.6f);
 		FrameLevel(Bird ? float(Bird->Spot().X) - 800.f : LeftEdge, 3.4f);
 		break;
 	case EFlapState::Settling:
 		FrameLevel(RightEdge, 2.f);
 		break;
 	case EFlapState::Won:
-		Stage->Swing(StateClock < 1.f ? Finale : Resting, StateClock < 1.f ? 2.6f : 0.9f);
+		Stage->Swing(StateClock < 1.f ? Finale : Playing.X, StateClock < 1.f ? FinaleTilt : Playing.Y, StateClock < 1.f ? 2.6f : 0.9f);
 		Stage->Frame(FocusSpot + FVector2D(0.f, 60.f), StateClock < 1.f ? 1150.f : 1900.f, StateClock < 1.f ? 7.f : 1.6f);
 		if (StateClock > 1.f && FMath::RandHelper(7) == 0)
 		{
 			Stage->Fx->Sparkle(FocusSpot + FVector2D(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(0.f, 700.f)), Gold, 5, 380.f);
 		}
 		break;
-	default: Stage->Swing(0.f, 3.f); break;
+	default: Stage->Swing(Playing.X, Playing.Y, 3.f); break;
 	}
 }

@@ -4,6 +4,7 @@
 #include "Fx.h"
 #include "GameFramework/Actor.h"
 #include "LevelData.h"
+#include "StageView.h"
 #include "Stage.generated.h"
 
 class ACameraActor;
@@ -48,10 +49,13 @@ public:
 	bool Shows(const FVector2D& At, const FVector2D& Half) const;
 	/** Where a place in the level will be on a screen of this shape (height over width), from 0 to 1, once the camera has arrived. */
 	FVector2D OnScreen(const FVector2D& At, float Shape) const;
-	FString ViewText() const { return FString::Printf(TEXT("view %.0f, %.0f wide %.0f"), WantedCentre.X, WantedCentre.Y, WantedWidth); }
+	FString ViewText() const { return FString::Printf(TEXT("view %.0f, %.0f wide %.0f turned %.0f, %.0f"), Wanted.Centre.X, Wanted.Centre.Y, Wanted.Width, Wanted.Turn, Wanted.Tilt); }
+	/** Where the camera is going. */
+	const FStageView& Goal() const { return Wanted; }
+	bool IsSolid() const { return bSolid; }
 	void Frame(const FVector2D& Centre, float Width, float Speed = 3.f, bool bJump = false);
-	/** Turns the camera around the action, in degrees, so a solid level shows its depth. Flat levels stay straight. */
-	void Swing(float Degrees, float Speed, bool bJump = false);
+	/** Turns the camera around the action and lifts it, in degrees, so a solid level shows its depth. Flat levels stay straight. */
+	void Swing(float Degrees, float Above, float Speed, bool bJump = false);
 	/** Shakes the camera, from 0 to 1. */
 	void Shake(float Amount) { Trauma = FMath::Min(1.f, Trauma + Amount); }
 	/** Sends a ripple through the picture. */
@@ -94,14 +98,9 @@ private:
 	TArray<FTurning> Turning;
 	TArray<FWindDef> Winds;
 	FWorldDef World;
-	FVector2D Centre = FVector2D(1000.f, 700.f);
-	FVector2D WantedCentre = Centre;
+	FStageView Seen, Wanted;
 	FVector2D ShockAt = FVector2D::ZeroVector;
-	float Width = 3000.f;
-	float WantedWidth = 3000.f;
 	float Glide = 3.f;
-	float Turned = 0.f;
-	float WantedTurn = 0.f;
 	float TurnGlide = 3.f;
 	float Trauma = 0.f;
 	float ShockAge = 10.f;

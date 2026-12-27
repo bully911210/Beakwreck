@@ -131,11 +131,16 @@ void AStage::LayMeadow(const FLookDef& Look)
 	}
 }
 
-void AStage::Swing(float Degrees, float Speed, bool bJump)
+void AStage::Swing(float Degrees, float Above, float Speed, bool bJump)
 {
-	WantedTurn = Degrees;
+	Wanted.Turn = bSolid ? Degrees : 0.f;
+	Wanted.Tilt = bSolid ? Above : 0.f;
 	TurnGlide = Speed;
-	Turned = bJump ? Degrees : Turned;
+	if (bJump || !bSolid)
+	{
+		Seen.Turn = Wanted.Turn;
+		Seen.Tilt = Wanted.Tilt;
+	}
 }
 
 void AStage::Crumble(const ABlock& Block, const FVector2D& Push)
