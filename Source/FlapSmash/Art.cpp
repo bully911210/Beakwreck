@@ -1,6 +1,7 @@
 #include "Art.h"
 
 #include "Components/AudioComponent.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "Dom/JsonObject.h"
 #include "Engine/GameInstance.h"
 #include "Engine/StaticMesh.h"
@@ -65,8 +66,14 @@ void UArt::Initialize(FSubsystemCollectionBase& Collection)
 	BookMaterial = LoadNamed<UMaterialInterface>(TEXT("Materials"), TEXT("M_Book"));
 	Lights = LoadNamed<UMaterialParameterCollection>(TEXT("Materials"), TEXT("MPC_Lights"));
 
+	SolidMaterial = LoadNamed<UMaterialInterface>(TEXT("Materials"), TEXT("M_Solid"));
+	TurfMaterial = LoadNamed<UMaterialInterface>(TEXT("Materials"), TEXT("M_Turf"));
+	BlazeMaterial = LoadNamed<UMaterialInterface>(TEXT("Materials"), TEXT("M_Blaze"));
+	RibbonMaterial = LoadNamed<UMaterialInterface>(TEXT("Materials"), TEXT("M_Ribbon"));
+
 	// Named, because a loop over a temporary would outlive it.
 	const TSharedPtr<FJsonObject> SpriteData = ReadJson(TEXT("Sprites.json"));
+	const TSharedPtr<FJsonObject> PieceData = ReadJson(TEXT("Pieces.json"));
 	const TSharedPtr<FJsonObject> FontData = ReadJson(TEXT("Font.json"));
 	for (const auto& Pair : SpriteData->Values)
 	{
@@ -74,6 +81,14 @@ void UArt::Initialize(FSubsystemCollectionBase& Collection)
 		const TArray<TSharedPtr<FJsonValue>> Core = Item->GetArrayField(TEXT("core"));
 		Sprites.Add(FString(*Pair.Key), { float(Item->GetNumberField(TEXT("w")) / Item->GetNumberField(TEXT("h"))),
 			FBox2f(FVector2f(At(Core, 0), At(Core, 1)), FVector2f(At(Core, 2), At(Core, 3))) });
+	}
+	for (const auto& Pair : PieceData->Values)
+	{
+		TArray<FVector2D>& Middles = Broken.Add(FString(*Pair.Key));
+		for (const TSharedPtr<FJsonValue>& Piece : Pair.Value->AsArray())
+		{
+			Middles.Emplace(At(Piece->AsArray(), 0), At(Piece->AsArray(), 1));
+		}
 	}
 	for (const auto& Pair : FontData->Values)
 	{
@@ -90,12 +105,41 @@ UTexture2D* UArt::Texture(const FString& Name)
 		return Cast<UTexture2D>(*Found);
 	}
 	UTexture2D* Texture = LoadNamed<UTexture2D>(TEXT("Art"), Name);
+	Texture = Texture ? Texture : LoadNamed<UTexture2D>(TEXT("Solid"), Name);
 	if (!Texture)
 	{
 		UE_LOG(LogFlapArt, Error, TEXT("Missing picture '%s'"), *Name);
 	}
 	Loaded.Add(Name, Texture);
 	return Texture;
+}
+
+UStaticMesh* UArt::Solid(const FString& Name)
+{
+	const FString File = TEXT("s_") + Name;
+	if (!Loaded.Contains(File))
+	{
+		Loaded.Add(File, LoadNamed<UStaticMesh>(TEXT("Solid"), File));
+	}
+	return Cast<UStaticMesh>(Loaded[File]);
+}
+
+void UArt::SetSolid(bool bOn)
+{
+	bSolid = bOn && SolidMaterial && TurfMaterial && BlazeMaterial && RibbonMaterial;
+	if (!bSolid)
+	{
+		return;
+	}
+	TArray<FAssetData> Files;
+	FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get().GetAssetsByPath(TEXT("/Game/Solid"), Files);
+	for (const FAssetData& File : Files)
+	{
+		if (!Loaded.Contains(File.AssetName.ToString()))
+		{
+			Loaded.Add(File.AssetName.ToString(), File.GetAsset());
+		}
+	}
 }
 
 void UArt::Play(const FString& Name, float Volume, float Pitch)
@@ -229,11 +273,19 @@ USprite* USprite::Add(AActor* Owner, const FString& Name, const FVector2D& Size,
 	USprite* Sprite = NewObject<USprite>(Owner);
 	Sprite->SetMobility(EComponentMobility::Movable);
 	Sprite->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-	Sprite->SetCastShadow(false);
-	Sprite->SetStaticMesh(Art.Plane);
+	UStaticMesh* Shape = Art.IsSolid() && DrawOrder != Layer::Near ? Art.Solid(Name) : nullptr;
+	Sprite->bSolid = Shape != nullptr;
+	Sprite->bSlab = Shape && Art.Pieces(Name);
+	Sprite->SetCastShadow(Sprite->bSolid);
+	Sprite->SetStaticMesh(Shape ? Shape : Art.Plane.Get());
 	Sprite->SetTranslucentSortPriority(DrawOrder);
-	Sprite->Paint = Sprite->CreateDynamicMaterialInstance(0, Art.SpriteMaterial);
+	Sprite->Paint = Sprite->CreateDynamicMaterialInstance(0, Shape ? Art.SolidMaterial : Art.SpriteMaterial);
 	Sprite->Size = FVector2D(Size.X > 0.f ? Size.X : Size.Y * Aspect, Size.Y > 0.f ? Size.Y : Size.X / Aspect);
+	if (Sprite->bSlab)
+	{
+		Sprite->Set(TEXT("Full"), 1.f);
+		Sprite->Set(TEXT("Wide"), float(Sprite->Size.X / Sprite->Size.Y));
+	}
 	Sprite->Set(TEXT("Phase"), FMath::FRandRange(0.f, 6.28f));
 	Sprite->Show(Name);
 	Sprite->SetupAttachment(Owner->GetRootComponent());
@@ -261,16 +313,23 @@ void USprite::Show(const FString& Name)
 	if (Paint && Current != Name)
 	{
 		Current = Name;
-		Paint->SetTextureParameterValue(TEXT("Tex"), UArt::Get(this).Texture(Name));
+		UArt& Art = UArt::Get(this);
+		Paint->SetTextureParameterValue(TEXT("Tex"), Art.Texture(Name));
+		if (UStaticMesh* Shape = bSolid ? Art.Solid(Name) : nullptr)
+		{
+			SetStaticMesh(Shape);
+			Paint->SetTextureParameterValue(TEXT("Normal"), Art.Texture(TEXT("n_") + Name));
+		}
 	}
 }
 
 void USprite::Pose(const FVector2D& Offset, float Degrees, const FVector2D& Stretch)
 {
-	const FQuat Spin = FRotator(Degrees + Turn, 0.f, 0.f).Quaternion();
+	const FQuat Spin = FRotator(Degrees + Turn, 0.f, 0.f).Quaternion() * FRotator(0.f, Yaw, 0.f).Quaternion();
+	const float Deep = bSolid && !bSlab ? float(FMath::Abs(Size.Y * Stretch.Y)) : 100.f;
 	const FVector Shift = Spin.RotateVector(FVector(Base.X * Stretch.X, 0.f, Base.Y * Stretch.Y));
 	SetRelativeTransform(FTransform(Spin * FaceCamera, FVector(Offset.X, Depth, Offset.Y) + Shift,
-		FVector(Size.X * Stretch.X, Size.Y * Stretch.Y, 100.f) / 100.f));
+		FVector(Size.X * Stretch.X, Size.Y * Stretch.Y, Deep) / 100.f));
 }
 
 void USprite::Set(FName Parameter, float Value)
@@ -281,10 +340,10 @@ void USprite::Set(FName Parameter, float Value)
 	}
 }
 
-void USprite::Tint(const FLinearColor& Color)
+void USprite::SetVector(FName Parameter, const FLinearColor& Value)
 {
 	if (Paint)
 	{
-		Paint->SetVectorParameterValue(TEXT("Tint"), Color);
+		Paint->SetVectorParameterValue(Parameter, Value);
 	}
 }

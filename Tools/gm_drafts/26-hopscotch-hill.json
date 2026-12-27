@@ -15,6 +15,7 @@
 		"shade": "2A1030",
 		"rayStrength": 0.18,
 		"bFlip": true,
+		"bSolid": true,
 		"skyShift": -900,
 		"midShift": 800,
 		"midLift": 150,

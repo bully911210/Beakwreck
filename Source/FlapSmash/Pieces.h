@@ -79,6 +79,9 @@ private:
 	float HurtFor = 0.f;
 	float LeapFor = 0.f;
 	void SwayBalloon();
+	/** Solid villains look around, and their ears and arms trail behind every move. */
+	void Liven(float DeltaSeconds);
+	FVector2D Lag = FVector2D::ZeroVector;
 	UPROPERTY() TObjectPtr<USprite> Helmet;
 	UPROPERTY() TObjectPtr<USprite> Balloon;
 	FVector Home = FVector::ZeroVector;
@@ -132,6 +135,9 @@ private:
 		FVector NormalImpulse, const FHitResult& Hit);
 	UPROPERTY() TObjectPtr<USprite> Picture;
 	UPROPERTY() TObjectPtr<USprite> Wing;
+	/** The wing on the far side. Only a solid bird shows it. */
+	UPROPERTY() TObjectPtr<USprite> FarWing;
+	float Heading = 0.f;
 	void PoseHat(float DeltaSeconds, const FVector2D& Offset, float Degrees, const FVector2D& Scale);
 	UPROPERTY() TObjectPtr<USprite> HatPicture;
 	FSpring HatLag;

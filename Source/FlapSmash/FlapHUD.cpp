@@ -357,6 +357,10 @@ void AFlapHUD::DrawTitle(AFlapGameMode& Mode)
 	{
 		Words(FString::Printf(TEXT("BEST RUN %d"), Mode.BestRun()), FVector2D(Wide * 0.5f + 130.f, 940.f), 32.f, FLinearColor(1.f, 0.72f, 0.16f, UiEase(In - 0.8f)));
 	}
+	if (!FlapTouch::IsOn())
+	{
+		Button(TEXT("QUIT"), FVector2D(Wide - Edge - 120.f, 70.f), 62.f, [this]() { QuitGame(); }, UiBounce((In - 0.6f) / 0.5f));
+	}
 	Words(TEXT("PULL   LAUNCH   FLAP   SMASH"), FVector2D(Wide * 0.5f, 1015.f), 38.f, FLinearColor(1.f, 1.f, 1.f, UiEase(In - 0.8f)));
 }
 
@@ -449,7 +453,7 @@ void AFlapHUD::DrawPowers(AFlapGameMode& Mode)
 		DrawPowerIcon(Mode, Reward, FVector2D(X, 985.f), Size, bOn);
 		X += Size * 0.5f + 62.f;
 	}
-	if (Mode.bPowerReady && Mode.State == EFlapState::Flying)
+	if (Mode.bPowerReady && Mode.State == EFlapState::Flying && Mode.TeachesPowers())
 	{
 		const int32 Left = Mode.PowerUsesLeft();
 		Words(Left > 1 ? FString::Printf(TEXT("RIGHT CLICK! %d LEFT"), Left) : FString(TEXT("RIGHT CLICK!")), FVector2D(34.f, 887.f), 34.f, UiGold, 0.f, 4.f);
@@ -480,19 +484,23 @@ void AFlapHUD::DrawPowerIcon(AFlapGameMode& Mode, const FRewardDef& Reward, cons
 
 void AFlapHUD::DrawPopups(const AFlapGameMode& Mode)
 {
+	// Cheers have their own line under the buttons, so they never cover what the player just broke. Small notes stay at their spot.
+	constexpr float CheerLine = 168.f, CheerSize = 0.62f, NoteSize = 0.6f, BigWord = 84.f;
 	TArray<FBox2D> Taken; // Words that the edge of the screen pushes together move apart again.
 	for (const FPopup& P : Mode.Popups)
 	{
 		const FVector Screen = Project(FVector(P.At.X, 0.f, P.At.Y + UiEase(P.Age) * 90.f));
 		const float Pop = UiBounce(P.Age / 0.22f);
 		const float Fade = 1.f - FMath::Clamp((P.Age - 0.85f) / 0.4f, 0.f, 1.f);
-		const float Height = P.Size * Pop;
+		const bool bCheer = P.bCheer || P.Size >= BigWord;
+		const float Full = P.Size * (bCheer ? CheerSize : NoteSize);
+		const float Height = Full * Pop;
 		const float Half = WordsWidth(P.Text, Height) * 0.5f + 20.f;
 		const float X = FMath::Clamp(float(Screen.X) / Scale, Half, FMath::Max(Half, Wide - Half));
 		FLinearColor Color = P.Color;
 		Color.A = Fade;
-		FVector2D At(X, FMath::Clamp(Screen.Y / Scale, 120.0, 960.0));
-		const FVector2D Reach(Half, P.Size * 0.5f);
+		FVector2D At = bCheer ? FVector2D(Wide * 0.5, CheerLine) : FVector2D(X, FMath::Clamp(Screen.Y / Scale, 120.0, 960.0));
+		const FVector2D Reach(Half, Full * 0.5f);
 		for (int32 Try = 0; Try < Mode.Popups.Num(); ++Try)
 		{
 			const FBox2D Here(At - Reach, At + Reach);
@@ -501,7 +509,7 @@ void AFlapHUD::DrawPopups(const AFlapGameMode& Mode)
 			{
 				break;
 			}
-			At.Y = Hit->Max.Y + Reach.Y + 4.f;
+			At.Y = Hit->Max.Y + Reach.Y + 16.f;
 		}
 		Taken.Emplace(At - Reach, At + Reach);
 		Words(P.Text, At, Height, Color);

@@ -6,6 +6,7 @@
 #include "Components/SphereComponent.h"
 #include "Engine/World.h"
 #include "FlapRules.h"
+#include "FlapSave.h"
 #include "Pieces.h"
 #include "Stage.h"
 
@@ -99,6 +100,7 @@ void AFlapGameMode::UsePower(const FVector2D& AimAt)
 	PowerRest = RealClock + PowerGap;
 	const TArray<FString> Now = PowersNow().FilterByPredicate([this](const FString& P) { return PowerUses(P) > PowerUsed; });
 	++PowerUsed;
+	++Progress->PowersUsed; // Kept with the next save.
 	bPowerReady = PowerUsesLeft() > 0;
 	// The flock comes first, so that a fused power reaches every bird in it.
 	if (Now.Contains(TEXT("frost"))) { UseFlock(AimAt); }
@@ -485,6 +487,15 @@ void AFlapGameMode::UpdatePower(float DeltaSeconds)
 		const FLinearColor Color = B->Aura;
 		const FVector2D At = B->Spot();
 		Stage->Fx->Draw(EFx::Glow, At, 330.f, Brighter(Color, 1.6f, 0.4f * Fade));
+		if (UArt::Get(this).IsSolid())
+		{
+			Stage->Fx->Shine(At, 620.f, Color * (0.55f * Fade)); // The burning bird lights what it passes.
+			if (FMath::RandHelper(3) == 0 && Fade > 0.3f)
+			{
+				const FVector2D Drift(FMath::FRandRange(-60.f, 60.f), FMath::FRandRange(-30.f, 90.f));
+				Stage->Fx->Blaze(At, B->Velocity() * 0.10f + Drift, FMath::FRandRange(200.f, 300.f), FMath::FRandRange(0.55f, 0.85f), Color);
+			}
+		}
 		for (int32 i = 0; i < (Flock.Num() > 3 ? 1 : 2); ++i)
 		{
 			FParticle Flame;
@@ -499,4 +510,10 @@ void AFlapGameMode::UpdatePower(float DeltaSeconds)
 			Stage->Fx->Emit(EFx::Star, Flame);
 		}
 	}
+}
+
+bool AFlapGameMode::TeachesPowers() const
+{
+	constexpr int32 Lessons = 3;
+	return Progress->PowersUsed < Lessons;
 }

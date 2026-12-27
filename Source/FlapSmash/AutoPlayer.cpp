@@ -152,6 +152,10 @@ void AAutoPlayer::BeginPlay()
 				StoriesLeft.Add(FString::Printf(TEXT("%d-end"), i));
 			}
 		}
+		if (FParse::Param(Command, TEXT("AfterLevel")))
+		{
+			Mode->StartLevel(LevelIndex); // A scene must look the same whatever level came before it.
+		}
 		return;
 	}
 	if (FParse::Param(Command, TEXT("StoryCheck")))

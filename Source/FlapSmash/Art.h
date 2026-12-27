@@ -42,6 +42,15 @@ public:
 	UTexture2D* Texture(const FString& Name);
 	bool Has(const FString& Name) const { return Sprites.Contains(Name); }
 	FSpriteInfo Info(const FString& Name) const { return Sprites.FindRef(Name); }
+	/** The solid shape of a picture, or null when it only exists flat. */
+	UStaticMesh* Solid(const FString& Name);
+	/** Where the middle of each broken piece lies on the whole shape, whose sides run from -50 to 50. */
+	const TArray<FVector2D>* Pieces(const FString& Name) const { return Broken.Find(Name); }
+	/** Loads every solid shape at once, so no new pose makes the game stutter. */
+	void SetSolid(bool bOn);
+	/** True while the level is made of solid shapes. */
+	bool IsSolid() const { return bSolid; }
+
 	const FGlyph* Glyph(TCHAR Letter) const { return Glyphs.Find(Letter); }
 
 	/** Plays a random take of the sound, slightly detuned so repeats never sound the same. */
@@ -64,6 +73,11 @@ public:
 	UPROPERTY() TObjectPtr<UMaterialInterface> BookMaterial;
 	/** Where the light of fires and blasts is, for every painted picture. */
 	UPROPERTY() TObjectPtr<UMaterialParameterCollection> Lights;
+	/** For solid shapes: painted art that takes real light, the meadow, fire in depth, and the trail. */
+	UPROPERTY() TObjectPtr<UMaterialInterface> SolidMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> TurfMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> BlazeMaterial;
+	UPROPERTY() TObjectPtr<UMaterialInterface> RibbonMaterial;
 
 private:
 	UPROPERTY() TMap<FString, TObjectPtr<UObject>> Loaded;
@@ -71,6 +85,8 @@ private:
 	UPROPERTY() TObjectPtr<UAudioComponent> Voice;
 	TMap<FString, FSpriteInfo> Sprites;
 	TMap<TCHAR, FGlyph> Glyphs;
+	TMap<FString, TArray<FVector2D>> Broken;
+	bool bSolid = false;
 	FString TrackName;
 	/** Sounds that may still ring when somebody starts to speak. */
 	TArray<TWeakObjectPtr<UAudioComponent>> Ringing;
@@ -101,8 +117,13 @@ public:
 	/** Offset from the owner in cm, angle in degrees anticlockwise, and a stretch on top of the base size. */
 	void Pose(const FVector2D& Offset, float Degrees = 0.f, const FVector2D& Stretch = FVector2D(1.f, 1.f));
 	void SetDepth(float Y) { Depth = Y; }
+	/** Turns a solid shape around its upright axis, in degrees. Takes effect at the next Pose. */
+	void SetYaw(float Degrees) { Yaw = Degrees; }
+	bool IsSolid() const { return bSolid; }
+	const FString& Name() const { return Current; }
 	void Set(FName Parameter, float Value);
-	void Tint(const FLinearColor& Color);
+	void Tint(const FLinearColor& Color) { SetVector(TEXT("Tint"), Color); }
+	void SetVector(FName Parameter, const FLinearColor& Value);
 
 	FVector2D Size = FVector2D(100.f, 100.f);
 
@@ -112,4 +133,8 @@ private:
 	FVector2D Base = FVector2D::ZeroVector;
 	float Depth = 0.f;
 	float Turn = 0.f;
+	float Yaw = 0.f;
+	bool bSolid = false;
+	/** Blocks and beams keep their depth. Round shapes grow in depth with their height. */
+	bool bSlab = false;
 };

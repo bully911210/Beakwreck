@@ -22,8 +22,8 @@ public:
 	UPROPERTY() TSet<FString> Stories;
 	/** Most levels cleared in one Wild Run. */
 	UPROPERTY() int32 BestRun = 0;
-	/** True once the game has set itself to the screen's own resolution. After that the player's choice stands. */
-	UPROPERTY() bool bScreenSet = false;
+	/** How often the player has used a power. After a few times the game stops explaining the button. */
+	UPROPERTY() int32 PowersUsed = 0;
 	UPROPERTY() float MusicVolume = 1.f;
 	UPROPERTY() float SoundVolume = 1.f;
 };

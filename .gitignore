@@ -12,3 +12,6 @@ Play/
 __pycache__/
 *.log
 .env
+
+# A copy of an engine file, which may not be shared. Tools/import_solids.py makes it.
+/Content/Solid/sky_ambient.uasset

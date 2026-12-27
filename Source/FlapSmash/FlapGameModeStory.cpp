@@ -31,6 +31,7 @@ bool AFlapGameMode::PlayStory(const FString& Name, int32 Index, TFunction<void()
 	Story = GetWorld()->SpawnActor<ACutscene>();
 	Story->Begin(Scene, Stage, World, Worn(TEXT("hat")), Worn(TEXT("skin")));
 	Enter(EFlapState::Story);
+	UE_LOG(LogTemp, Display, TEXT("Story '%s', solid %d, %s"), *Name, Stage->IsSolid(), *Stage->ViewText());
 	return true;
 }
 

@@ -100,26 +100,29 @@ void AFlapGameMode::StartPlay()
 	SetUpScreen();
 	Stage = GetWorld()->SpawnActor<AStage>();
 	ShowTitle();
+	int32 First = 0;
+	if (!bAutoPlay && !UE_BUILD_SHIPPING && FParse::Value(FCommandLine::Get(), TEXT("StartLevel="), First) && Levels.IsValidIndex(First - 1))
+	{
+		StartLevel(First - 1); // A shortcut can open one level straight away, numbered as on the map.
+	}
 	if (bAutoPlay)
 	{
 		GetWorld()->SpawnActor<AAutoPlayer>();
 	}
 }
 
-/** The first start fills the screen at its own resolution, whatever an older version had saved. */
+/** Every start fills the screen. A window only lasts until the game closes. */
 void AFlapGameMode::SetUpScreen()
 {
 	UGameUserSettings* Settings = GEngine ? GEngine->GetGameUserSettings() : nullptr;
-	if (!Settings || FlapTouch::IsOn() || !bPersist || Progress->bScreenSet || !FApp::IsGame() || GetWorld()->WorldType != EWorldType::Game)
+	if (!Settings || FlapTouch::IsOn() || !bPersist || !FApp::IsGame() || GetWorld()->WorldType != EWorldType::Game)
 	{
 		return;
 	}
 	Settings->SetFullscreenMode(EWindowMode::WindowedFullscreen);
 	Settings->SetScreenResolution(Settings->GetDesktopResolution());
 	Settings->SetVSyncEnabled(true); // No torn frames.
-	Settings->ApplySettings(false);
-	Progress->bScreenSet = true;
-	Save();
+	Settings->ApplySettings(true); // -windowed and -ResX= on the command line still win.
 }
 
 void AFlapGameMode::Enter(EFlapState NewState)
@@ -284,6 +287,7 @@ void AFlapGameMode::StartLevel(int32 Index)
 	SpawnBird();
 	Enter(EFlapState::Intro);
 	// Open on the villains, then glide back to the bird.
+	UpdateView(); // Turns the camera first, so the picture is fitted to the angle it opens at.
 	FrameLevel(RightEdge, 2.f, true);
 }
 
@@ -539,6 +543,11 @@ void AFlapGameMode::DrawTrail(float DeltaSeconds)
 	const FVector2D Now = Bird->Spot();
 	constexpr float Step = 26.f;
 	const FRewardDef* Trail = Worn(TEXT("trail"));
+	const bool bRibbon = UArt::Get(this).IsSolid();
+	if (bRibbon)
+	{
+		Stage->Fx->Trail(Now, Trail ? Hex(Trail->Color) : FLinearColor(1.f, 0.72f, 0.36f), 92.f);
+	}
 	const EFx Kind = Trail ? TrailFx(Trail->Particle) : EFx::Dot;
 	if (FVector2D::Distance(Now, TrailSpot) > 900.f)
 	{
@@ -554,13 +563,19 @@ void AFlapGameMode::DrawTrail(float DeltaSeconds)
 		Dot.Color = FLinearColor(1.f, 0.96f, 0.86f, 0.30f);
 		if (!Trail)
 		{
-			Stage->Fx->Emit(EFx::Dot, Dot);
+			if (!bRibbon)
+			{
+				Stage->Fx->Emit(EFx::Dot, Dot);
+			}
 			continue;
 		}
 		bSecondColor = !bSecondColor && !Trail->Color2.IsEmpty();
 		const FLinearColor Color = Hex(bSecondColor ? Trail->Color2 : Trail->Color);
 		Dot.Color = Color.CopyWithNewOpacity(0.28f);
-		Stage->Fx->Emit(EFx::Dot, Dot);
+		if (!bRibbon)
+		{
+			Stage->Fx->Emit(EFx::Dot, Dot);
+		}
 		if (FMath::RandHelper(Kind == EFx::Ring || Kind == EFx::Feather ? 4 : 2) == 0)
 		{
 			const float Bright = Kind == EFx::Star || Kind == EFx::Glow || Kind == EFx::Ring ? 1.7f : 1.f;
@@ -814,9 +829,13 @@ void AFlapGameMode::BreakBlock(ABlock* Block)
 	const FMaterialDef Material = Block->Material;
 	const FVector2D Size = Block->Size;
 	UArt& Art = UArt::Get(this);
+	const FVector2D Push(V.X, V.Z);
+	if (!bVillain)
+	{
+		Stage->Crumble(*Block, Push);
+	}
 	Block->Health = 0.f;
 	Block->Destroy();
-	const FVector2D Push(V.X, V.Z);
 	if (bVillain)
 	{
 		Art.Play(TEXT("yelp"), 1.f, Kind == EBlockKind::King ? 0.6f : 0.9f);
@@ -1087,6 +1106,40 @@ void AFlapGameMode::Tick(float DeltaSeconds)
 	UpdateView();
 }
 
+FStageView AFlapGameMode::FitAngle(const FVector2D& Middle, float Across) const
+{
+	FStageView View = Stage->Goal();
+	View.Centre = Middle;
+	View.Width = Across;
+	if (!Stage->IsSolid())
+	{
+		return View;
+	}
+	// Seen at an angle, one side is nearer and leaves the picture sooner. Step back until every villain fits again,
+	// and look a little lower until the fully pulled bird stands clear of the power icons in the corner.
+	constexpr float Step = 1.02f, Lower = 14.f, Room = 0.03f, IconsTop = 0.84f, WideScreen = 9.f / 16.f;
+	constexpr int32 Most = 50;
+	const FVector2D Pulled = SlingSpot() - FVector2D(0.8f, 0.6f) * FlapRules::MaxPull, Body(FlapRules::BirdRadius);
+	const float Lowest = PowersNow().IsEmpty() ? 1.f - Room : IconsTop;
+	const TArray<ABlock*> Standing = Blocks();
+	const auto Hidden = [&](const ABlock* Block)
+	{
+		return Block->IsVillain() && Block->Spot().X < RightEdge + EscapeRoom && Block->Spot().Y < 1500.f && !View.Shows(Block->Spot(), Block->Size * 0.5f, float(Block->Size.X) * 0.25f, Room);
+	};
+	for (int32 i = 0; i < Most; ++i)
+	{
+		const bool bLow = State == EFlapState::Aiming && View.OnScreen(Pulled - FVector2D(0.f, Body.Y), WideScreen).Y > Lowest;
+		const bool bWide = Standing.ContainsByPredicate(Hidden) || (State == EFlapState::Aiming && View.OnScreen(Pulled - Body, WideScreen).X < Room);
+		if (!bLow && !bWide)
+		{
+			break;
+		}
+		View.Centre.Y -= bLow ? Lower : 0.f;
+		View.Width *= bWide ? Step : 1.f;
+	}
+	return View;
+}
+
 void AFlapGameMode::FrameLevel(float From, float Speed, bool bJump)
 {
 	constexpr float ScreenShape = 9.f / 16.f, Bottom = -60.f, Ceiling = 1900.f, Closest = 1900.f; // The ground stays in the picture.
@@ -1128,36 +1181,55 @@ void AFlapGameMode::FrameLevel(float From, float Speed, bool bJump)
 	const float Middle = FMath::Max(Right - Across * 0.5f, LeftEdge + Across * 0.5f);
 	// Leans in as the sling is pulled. The edge moves by less than the room beside the villains.
 	const float Lean = State == EFlapState::Aiming ? float(Pull.Size()) : 0.f;
-	Stage->Frame(FVector2D(Middle - Lean * 0.25f, High), Across - Lean * 0.35f, Speed, bJump);
+	const FVector2D Look(Middle - Lean * 0.25f, High);
+	const FStageView View = FitAngle(Look, Across - Lean * 0.35f);
+	Stage->Frame(View.Centre, View.Width, Speed, bJump);
 }
 
 void AFlapGameMode::UpdateView()
 {
+	// Degrees around the action and above it. A solid level is always seen at an angle, also while the player aims.
+	static const FVector2f Playing = []
+	{
+		FVector2f Angle(-18.f, 10.f);
+		FParse::Value(FCommandLine::Get(), TEXT("-LookTurn="), Angle.X); // To try other angles.
+		FParse::Value(FCommandLine::Get(), TEXT("-LookTilt="), Angle.Y);
+		return Angle;
+	}();
+	constexpr float Opening = 24.f, Finale = -34.f, FinaleTilt = 13.f;
 	switch (State)
 	{
 	case EFlapState::Intro:
+		Stage->Swing(StateClock > IntroSeconds * 0.3f ? Playing.X : Opening, Playing.Y, 3.f, StateClock < IntroSeconds * 0.3f);
 		if (StateClock > IntroSeconds * 0.45f)
 		{
 			FrameLevel(LeftEdge, 3.2f);
 		}
+		else if (Stage->IsSolid())
+		{
+			FrameLevel(RightEdge, 2.f); // The camera turns, so what fits changes.
+		}
 		break;
 	case EFlapState::Aiming:
+		Stage->Swing(Playing.X, Playing.Y, 7.f);
 		FrameLevel(LeftEdge, 3.2f);
 		break;
 	case EFlapState::Flying:
 		// Closes in from behind as the bird gets near, so the villains are in the picture all the way.
+		Stage->Swing(Playing.X, Playing.Y, 1.6f);
 		FrameLevel(Bird ? float(Bird->Spot().X) - 800.f : LeftEdge, 3.4f);
 		break;
 	case EFlapState::Settling:
 		FrameLevel(RightEdge, 2.f);
 		break;
 	case EFlapState::Won:
+		Stage->Swing(StateClock < 1.f ? Finale : Playing.X, StateClock < 1.f ? FinaleTilt : Playing.Y, StateClock < 1.f ? 2.6f : 0.9f);
 		Stage->Frame(FocusSpot + FVector2D(0.f, 60.f), StateClock < 1.f ? 1150.f : 1900.f, StateClock < 1.f ? 7.f : 1.6f);
 		if (StateClock > 1.f && FMath::RandHelper(7) == 0)
 		{
 			Stage->Fx->Sparkle(FocusSpot + FVector2D(FMath::FRandRange(-900.f, 900.f), FMath::FRandRange(0.f, 700.f)), Gold, 5, 380.f);
 		}
 		break;
-	default: break;
+	default: Stage->Swing(Playing.X, Playing.Y, 3.f); break;
 	}
 }

@@ -1,7 +1,7 @@
 {
 	"chapters": [
 		{"name": "Springstep", "technique": "bounce", "teaches": "Land on a pad to be thrown through a high gate.", "levels": [
-			{"slot": 26, "name": "Hopscotch Hill", "hint": "Land on the pad for the high gate", "step": "steady", "techniques": ["bounce"], "ideas": [], "world": "meadow", "landscape": "dawn", "rewardId": "trail-ruby-stars", "seed": 2626},
+			{"slot": 26, "name": "Hopscotch Hill", "hint": "Land on the pad for the high gate", "step": "steady", "techniques": ["bounce"], "ideas": [], "world": "meadow", "landscape": "dawn", "solid": true, "rewardId": "trail-ruby-stars", "seed": 2626},
 			{"slot": 27, "name": "Trampoline Row", "hint": "Low gate then pad then high gate", "step": "tricky", "techniques": ["bounce"], "ideas": ["armored"], "world": "meadow", "landscape": "noon", "rewardId": "smash-sky-fireworks", "seed": 2627},
 			{"slot": 28, "name": "Balloon Bounce", "hint": "Bounce up to the floating ones", "step": "tricky", "techniques": ["bounce"], "ideas": ["balloons"], "world": "meadow", "landscape": "lagoon", "rewardId": "trail-amber-rings", "seed": 2628},
 			{"slot": 29, "name": "Piston Playground", "hint": "Bounce when the gate comes down", "step": "hard", "techniques": ["bounce"], "ideas": ["pistons", "barrels"], "world": "meadow", "landscape": "storm", "rewardId": "smash-cobalt-confetti", "seed": 2629},

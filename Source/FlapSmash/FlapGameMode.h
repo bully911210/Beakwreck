@@ -53,6 +53,9 @@ public:
 	void RunOn();
 	void TestRun(const TArray<FString>& Powers, const TMap<FString, int32>& Stacks);
 	int32 BestRun() const;
+	/** True until the player has used a power a few times. */
+	bool TeachesPowers() const;
+	void Save();
 	/** The powers that fire together: the worn one, or all of the run's. */
 	TArray<FString> PowersNow() const;
 	int32 PowerUsesLeft() const;
@@ -200,11 +203,12 @@ private:
 	void MoveKing(ABlock* King);
 	/** Shows every living villain, and the level from this X on. */
 	void FrameLevel(float From, float Speed, bool bJump = false);
+	/** The view that keeps every villain, and the bird at full pull, in the picture when the camera stands at an angle. */
+	struct FStageView FitAngle(const FVector2D& Middle, float Across) const;
 	void DrawTrail(float DeltaSeconds);
 	void DrawAim();
 	void Popup(const FVector2D& At, const FString& Text, const FLinearColor& Color, float Size, bool bCheer = false);
 	void SlowMo(float Scale, float RealSeconds);
-	void Save();
 	TArray<ABlock*> Blocks() const;
 
 	UPROPERTY() TArray<TObjectPtr<AActor>> LevelActors;

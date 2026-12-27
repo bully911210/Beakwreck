@@ -2,6 +2,7 @@
 #include "FlapTouch.h"
 #include "FlapRun.h"
 #include "LevelData.h"
+#include "StageView.h"
 #include "Misc/AutomationTest.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -36,6 +37,32 @@ bool FFlapRulesTest::RunTest(const FString&)
 	TestEqual(TEXT("A 16:9 screen keeps its picture"), FlapRules::StepBack(9.f / 16.f), 1.f);
 	TestEqual(TEXT("A long phone needs no step back"), FlapRules::StepBack(1080.f / 2400.f), 1.f);
 	TestEqual(TEXT("A 4:3 tablet still sees the full width"), FlapRules::StepBack(0.75f), 4.f / 3.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FFlapViewTest, "FlapSmash.View", Flags)
+bool FFlapViewTest::RunTest(const FString&)
+{
+	FStageView View;
+	const FVector2D Half(50.f, 50.f), NearEdge = View.Centre + FVector2D(1400.f, 0.f);
+	const float Shape = 9.f / 16.f;
+	TestTrue(TEXT("Straight on, the edge of the view is the edge of the screen"), View.OnScreen(View.Centre + FVector2D(1500.f, 843.75f), Shape).Equals(FVector2D(1.f, 0.f), 1e-4));
+	TestTrue(TEXT("Straight on, a box at the edge shows"), View.Shows(NearEdge, Half));
+	TestFalse(TEXT("One past the edge does not"), View.Shows(NearEdge + FVector2D(100.f, 0.f), Half));
+
+	View.Turn = -20.f;
+	View.Tilt = 9.f;
+	TestTrue(TEXT("The centre stays in the centre"), View.OnScreen(View.Centre, Shape).Equals(FVector2D(0.5f, 0.5f), 1e-4));
+	const FVector2D Left = View.OnScreen(View.Centre - FVector2D(1000.f, 0.f), Shape), Right = View.OnScreen(View.Centre + FVector2D(1000.f, 0.f), Shape);
+	TestTrue(TEXT("From the left, the left side is nearer and so wider"), 0.5 - Left.X > Right.X - 0.5);
+	TestTrue(TEXT("Up stays up"), View.OnScreen(View.Centre + FVector2D(0.f, 300.f), Shape).Y < 0.5);
+	TestFalse(TEXT("The near side leaves the picture sooner"), View.Shows(View.Centre - FVector2D(1440.f, 0.f), Half));
+
+	// The same sums as the engine's own camera.
+	const FVector Eye = FVector(View.Centre.X, 0.f, View.Centre.Y) + View.Arm() * View.Width * FStageView::DistancePerWidth;
+	const FVector Local = View.Facing().UnrotateVector(FVector(300.f, 40.f, 900.f) - Eye);
+	const double Reach = Local.X * FMath::Tan(FMath::DegreesToRadians(15.0));
+	TestTrue(TEXT("Agrees with the engine"), View.OnScreen(FVector2D(300.f, 900.f), Shape, 40.f).Equals(FVector2D(0.5 + 0.5 * Local.Y / Reach, 0.5 - 0.5 * Local.Z / (Reach * Shape)), 1e-3));
 	return true;
 }
 

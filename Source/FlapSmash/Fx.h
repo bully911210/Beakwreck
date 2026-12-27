@@ -5,9 +5,11 @@
 #include "Fx.generated.h"
 
 class UInstancedStaticMeshComponent;
+class UPointLightComponent;
+class UProceduralMeshComponent;
 
-/** The pictures particles are made of. Glowing ones add light; the rest paint over. Core is a dot in front of the glow, for the dark inside of a black hole. Shade is soft shadow behind things, Contact is shadow on the ground. Boom is painted fire, frame by frame. */
-enum class EFx : uint8 { Glow, Spark, Ring, Star, Ray, Wind, Smoke, Shard, Dot, Core, Feather, Shade, Contact, Boom, Burst, Flame, Count };
+/** The pictures particles are made of. Glowing ones add light; the rest paint over. Core is a dot in front of the glow, for the dark inside of a black hole. Shade is soft shadow behind things, Contact is shadow on the ground. Boom is painted fire, frame by frame. Blaze is fire and smoke with real depth, for solid levels. */
+enum class EFx : uint8 { Glow, Spark, Ring, Star, Ray, Wind, Smoke, Shard, Dot, Core, Feather, Shade, Contact, Boom, Burst, Flame, Blaze, Count };
 
 struct FParticle
 {
@@ -27,6 +29,8 @@ struct FParticle
 	float FadeIn = 0.f;
 	float Aspect = 1.f;
 	bool bBounce = false;
+	/** Makes every blaze a different one. */
+	float Seed = 0.f;
 	float Age = 0.f;
 };
 
@@ -46,6 +50,12 @@ public:
 	void Clear();
 	/** Throws light on every painting near a spot. With no life it lasts one frame, for things that burn. */
 	void Shine(const FVector2D& At, float Radius, const FLinearColor& Color, float Life = 0.f);
+	/** Fire and smoke with real depth: a ball that swells, cools and drifts off. */
+	void Blaze(const FVector2D& At, const FVector2D& Velocity, float Size, float Life, const FLinearColor& Color, float Wait = 0.f);
+	/** Leads the smooth trail to its next spot. A far jump starts a new one. */
+	void Trail(const FVector2D& At, const FLinearColor& Color, float Width);
+	/** Where the camera is. Solid levels need it to keep effects in front of the shapes and still in the same place on screen. */
+	FVector Eye = FVector(0.f, 5600.f, 0.f);
 	/** When the last explosion went off. A second one right after it is dimmer, so stacked light never burns out to white. */
 	float LastBoom = -1.f;
 	/** Colour of the air, so smoke belongs to its world. */
@@ -80,6 +90,14 @@ private:
 	void Render(int32 Kind);
 	void RenderShine(float DeltaSeconds);
 
+	/** Real lights at the places of the strongest shines, for solid shapes. */
+	void PlaceLamp(int32 Slot, const FShine& Light);
+	void RenderTrail(float DeltaSeconds);
+
+	struct FTrailSpot { FVector2D At; FLinearColor Color; float Width; float Age; bool bStart; };
+	TArray<FTrailSpot> TrailSpots;
+	UPROPERTY() TObjectPtr<UProceduralMeshComponent> TrailMesh;
+	UPROPERTY() TArray<TObjectPtr<UPointLightComponent>> Lamps;
 	TArray<FShine> Shines;
 
 	FBatch Batches[int32(EFx::Count)];
