@@ -203,8 +203,8 @@ private:
 	void MoveKing(ABlock* King);
 	/** Shows every living villain, and the level from this X on. */
 	void FrameLevel(float From, float Speed, bool bJump = false);
-	/** How wide the picture must be to keep every villain in it when the camera stands at an angle. */
-	float StepBackForAngle(const FVector2D& Middle, float Across) const;
+	/** The view that keeps every villain, and the bird at full pull, in the picture when the camera stands at an angle. */
+	struct FStageView FitAngle(const FVector2D& Middle, float Across) const;
 	void DrawTrail(float DeltaSeconds);
 	void DrawAim();
 	void Popup(const FVector2D& At, const FString& Text, const FLinearColor& Color, float Size, bool bCheer = false);

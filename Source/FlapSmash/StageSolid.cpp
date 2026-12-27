@@ -17,17 +17,18 @@
 namespace
 {
 	// The meadow runs from just in front of the action back to the painted hills.
-	constexpr float MeadowFront = 160.f, MeadowBack = -2190.f, MeadowWide = 24000.f;
+	constexpr float MeadowFront = 160.f, MeadowBack = -3980.f, MeadowWide = 24000.f;
 	constexpr float FloorDeep = 200.f, SolidFloorDeep = 2400.f;
+	constexpr float SolidDetail = 70.f; // Percent. The smoothing over time builds the full picture from it.
 	constexpr int32 NoSmoothing = 0, SmoothOverTime = 4; // r.AntiAliasingMethod
 
 	FLinearColor SolidColour(const FString& Hex) { return Hex.IsEmpty() ? FLinearColor::White : FLinearColor(FColor::FromHex(Hex)); }
 
-	void SetSmoothing(int32 Method)
+	void SetConsole(const TCHAR* Name, float Value)
 	{
-		if (IConsoleVariable* Setting = IConsoleManager::Get().FindConsoleVariable(TEXT("r.AntiAliasingMethod")))
+		if (IConsoleVariable* Setting = IConsoleManager::Get().FindConsoleVariable(Name))
 		{
-			Setting->Set(Method, ECVF_SetByCode);
+			Setting->Set(Value, ECVF_SetByCode);
 		}
 	}
 
@@ -57,8 +58,22 @@ void AStage::SetSolid(const FLevelDef& Level, bool bOn)
 	Rubble.Reset();
 	UArt& Art = UArt::Get(this);
 	Art.SetSolid(bOn && !FlapTouch::IsOn()); // Phones keep the flat pictures. Real light is too heavy for them.
+	const bool bWasSolid = bSolid;
 	bSolid = Art.IsSolid();
-	SetSmoothing(bSolid ? SmoothOverTime : NoSmoothing);
+	SetConsole(TEXT("r.AntiAliasingMethod"), bSolid ? SmoothOverTime : NoSmoothing);
+	if (bSolid != bWasSolid)
+	{
+		static float FlatDetail = 100.f; // What the flat levels had, which can differ per device.
+		if (const IConsoleVariable* Detail = bSolid ? IConsoleManager::Get().FindConsoleVariable(TEXT("r.ScreenPercentage")) : nullptr)
+		{
+			FlatDetail = Detail->GetFloat();
+		}
+		SetConsole(TEXT("r.ScreenPercentage"), bSolid ? SolidDetail : FlatDetail);
+	}
+	if (!bSolid)
+	{
+		Swing(0.f, 0.f, 0.f, true); // Story scenes and flat levels must not keep the angle of the level before them.
+	}
 	FPostProcessSettings& Look = Camera->GetCameraComponent()->PostProcessSettings;
 	Look.bOverride_DynamicGlobalIlluminationMethod = Look.bOverride_ReflectionMethod = true;
 	Look.DynamicGlobalIlluminationMethod = bSolid ? EDynamicGlobalIlluminationMethod::Lumen : EDynamicGlobalIlluminationMethod::None;
@@ -93,6 +108,10 @@ void AStage::SetSolid(const FLevelDef& Level, bool bOn)
 	{
 		LayMeadow(Level.Look);
 	}
+	else
+	{
+		ShowScenery(false, FLinearColor::White, FLinearColor::White);
+	}
 }
 
 void AStage::LayMeadow(const FLookDef& Look)
@@ -115,6 +134,11 @@ void AStage::LayMeadow(const FLookDef& Look)
 	{
 		Paint->SetVectorParameterValue(TEXT("Dust"), Air);
 		Paint->SetVectorParameterValue(TEXT("Tint"), Tint);
+	}
+	ShowScenery(true, Tint, Air);
+	if (!Scenery.IsEmpty())
+	{
+		return;
 	}
 	// Rows of flowers and grass, one behind the other, so the meadow has depth when the camera moves.
 	const FVector2D Row(2800.f, 128.f);

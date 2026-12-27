@@ -153,6 +153,15 @@ python Tools/build_solids.py Saved/GameArt    # turns them into rounded shapes, 
 
 Then run `Tools/import_solids.py <project>/Saved/GameArt/solid` in Unreal. After a fresh clone, run it once with `M_Solid` instead of the folder: it copies the sky light out of the engine, which is not in this repository. `build_art.py` also rewrites `Content/Data/Palettes.json`.
 
+The trees, the mill, the fence and the meadow behind a solid level are modelled by code in Blender, with the colours painted on their corners:
+
+```
+blender --background --factory-startup --python Tools/build_scenery.py -- Saved/scenery            # all shapes
+blender --background --factory-startup --python Tools/build_scenery.py -- Saved/scenery mill fence  # only these
+```
+
+Then run `Tools/import_solids.py <project>/Saved/scenery` in Unreal. Give both the script and the folder as full paths. `Source/FlapSmash/StageScenery.cpp` says where each shape stands. A solid level is seen at an angle; `-LookTurn=` and `-LookTilt=` try another one, in degrees.
+
 ## Checking levels
 
 These checks cover the game:

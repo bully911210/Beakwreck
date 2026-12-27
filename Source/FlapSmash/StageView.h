@@ -29,7 +29,7 @@ struct FStageView
 		const float Away = Width * FlapRules::StepBack(Shape) * DistancePerWidth;
 		const FVector Ahead = -Arm(), Offset(At.X - Centre.X, Depth, At.Y - Centre.Y);
 		const float Around = FMath::DegreesToRadians(Turn);
-		const FVector Right(FMath::Cos(Around), -FMath::Sin(Around), 0.f), Up = Right ^ Ahead;
+		const FVector Right(FMath::Cos(Around), -FMath::Sin(Around), 0.f), Up = Ahead ^ Right;
 		const double Far = FMath::Max(Away + (Offset | Ahead), 1.0);
 		const double Tall = Width * FlapRules::StepBack(Shape) * 9.0 / 16.0 * Far / Away;
 		return FVector2D(0.5 + (Offset | Right) * Shape / Tall, 0.5 - (Offset | Up) / Tall);

@@ -81,6 +81,15 @@ private:
 	/** Switches real light, shadow and smooth edges on or off, and lays the meadow. */
 	void SetSolid(const FLevelDef& Level, bool bOn);
 	void LayMeadow(const FLookDef& Look);
+	/** The trees, the mill and the grass behind a solid level. Made the first time they are needed, then only shown or hidden. */
+	void ShowScenery(bool bShow, const FLinearColor& Tint, const FLinearColor& Air);
+	void PlantScenery();
+	void ScatterPlants();
+	void TurnWheel();
+	UStaticMeshComponent* AddScenery(UStaticMeshComponent* Shape, const TCHAR* Name, float Sway, bool bShadow);
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Scenery;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Wheel;
+	UPROPERTY() TObjectPtr<class UPointLightComponent> Lamp;
 	UPROPERTY() TObjectPtr<UDirectionalLightComponent> Sun;
 	UPROPERTY() TObjectPtr<UDirectionalLightComponent> Rim;
 	UPROPERTY() TObjectPtr<USkyLightComponent> SkyLight;

@@ -228,7 +228,7 @@ void AStage::Dress(const FLevelDef& Level, const FWorldDef& InWorld)
 	{
 		const FVector2D At(1000.f, Band.Z);
 		USprite* Sheet = Paint(TEXT("fx_mist"), At, Band.Depth, Band.Size, Band.Order);
-		Sheet->Tint(FLinearColor(Dust.R, Dust.G, Dust.B, Band.Alpha));
+		Sheet->Tint(FLinearColor(Dust.R, Dust.G, Dust.B, Band.Alpha * (bSolid ? 0.55f : 1.f)));
 		Mist.Add({ Sheet, At, Band.Drift });
 	}
 	// The hills grow from their bottom edge, so a small scale never leaves a gap above the ground.
@@ -237,11 +237,14 @@ void AStage::Dress(const FLevelDef& Level, const FWorldDef& InWorld)
 	const FVector2D Hills = MiddleSize * FMath::Max(Paintwork.MidScale, 0.5f) * Taller;
 	const float HillX = 1000.f + StageSlide(Paintwork.MidShift, float(Hills.X), MiddleDepth, RightEdge);
 	const float HillZ = 860.f + float(Hills.Y - MiddleSize.Y) * 0.5f + FMath::Min(Paintwork.MidLift, 0.f);
-	PaintWide(TEXT("mid_") + World.Id, FVector2D(HillX, HillZ), MiddleDepth, Hills, Layer::Middle, Mirrored, 0.f, [this, &Paintwork](USprite& Middle)
+	if (!bSolid || Scenery.IsEmpty()) // Real trees and a real mill stand here in a solid level.
 	{
-		StageRecolour(&Middle, Paintwork, StageLookTint(Paintwork.MidTint));
-		Middle.Set(TEXT("Lit"), MiddleLit); Middle.Set(TEXT("Soft"), bSolid ? 1.3f : 0.f);
-	});
+		PaintWide(TEXT("mid_") + World.Id, FVector2D(HillX, HillZ), MiddleDepth, Hills, Layer::Middle, Mirrored, 0.f, [this, &Paintwork](USprite& Middle)
+		{
+			StageRecolour(&Middle, Paintwork, StageLookTint(Paintwork.MidTint));
+			Middle.Set(TEXT("Lit"), MiddleLit); Middle.Set(TEXT("Soft"), bSolid ? 1.3f : 0.f);
+		});
+	}
 
 	constexpr float FrontEdge = -160.f; // A solid world's earth starts in front of the action.
 	const float GroundDepth = bSolid ? FrontEdge : 0.f;
@@ -315,7 +318,7 @@ void AStage::Frame(const FVector2D& InCentre, float InWidth, float Speed, bool b
 {
 	const float HalfHeight = InWidth * ScreenShape * 0.5f;
 	Wanted.Width = InWidth;
-	Wanted.Centre = FVector2D(InCentre.X, FMath::Max(InCentre.Y, HalfHeight - 250.f)); // Never look far below the ground.
+	Wanted.Centre = FVector2D(InCentre.X, FMath::Max(InCentre.Y, HalfHeight - (bSolid ? 520.f : 250.f))); // Never look far below the ground.
 	Glide = Speed;
 	if (bJump)
 	{
@@ -368,6 +371,7 @@ void AStage::Tick(float DeltaSeconds)
 		DrawAir(DeltaSeconds);
 		DrawWind(DeltaSeconds);
 	}
+	TurnWheel();
 	UpdateCamera(RealDelta);
 }
 

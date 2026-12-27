@@ -3,6 +3,7 @@
 Run inside the editor, headless, like import_assets.py:
 UnrealEditor-Cmd <project> -EnablePlugins=PythonScriptPlugin -run=pythonscript -script="Tools/import_solids.py <art folder>/solid"
 With M_Solid (or another material) instead of a folder, it only builds that material again.
+With a folder named scenery, from build_scenery.py, it imports the trees and the mill.
 """
 import os, sys
 import unreal
@@ -120,10 +121,70 @@ def turf(node, link, out, custom, m):
         looks.append((t, "RGB"))
     tint = (node("VectorParameter", -900, 500, parameter_name="Tint", default_value=unreal.LinearColor(1, 1, 1, 1)), "")
     dust = (node("VectorParameter", -900, 600, parameter_name="Dust", default_value=unreal.LinearColor(1, 1, 1, 1)), "")
-    out(custom("float far = smoothstep(-500, -2300, W.y); float wave = .5 + .5 * sin(W.x * .0021 + sin(W.y * .004) * 2);"
+    out(custom("float far = smoothstep(-900, -4000, W.y); float wave = .5 + .5 * sin(W.x * .0021 + sin(W.y * .004) * 2);"
                "return lerp(lerp(A, B, .45) * lerp(1.25, 1.75, wave), D * float3(.30, .36, .30), far * .55) * C;", {"A": looks[0], "B": looks[1], "W": world, "C": tint, "D": dust}, F3), "", PROP.MP_BASE_COLOR)
     out(custom("return .9 + 0 * W.x;", {"W": world}, F1, -300, 300), "", PROP.MP_ROUGHNESS)
     out(custom("return .15 + 0 * W.x;", {"W": world}, F1, -300, 400), "", PROP.MP_SPECULAR)
+
+
+def scenery(node, link, out, custom, m):
+    """Trees, stones and grass. The corners carry the paint, and the distance takes the colour of the air."""
+    lit(m, unreal.BlendMode.BLEND_OPAQUE)
+    m.set_editor_property("two_sided", True)
+    m.set_editor_property("tangent_space_normal", False)
+    number = lambda n, v, y: (node("ScalarParameter", -1300, y, parameter_name=n, default_value=v), "")
+    colour = lambda n, y: (node("VectorParameter", -1300, y, parameter_name=n, default_value=unreal.LinearColor(1, 1, 1, 1)), "")
+    paint, world, time = (node("VertexColor", -1300, 0), ""), (node("WorldPosition", -1300, 100), ""), (node("Time", -1300, 200), "")
+    grain = (node("TextureObjectParameter", -1300, 700, parameter_name="Grain", texture=unreal.load_asset(f"{DEST}/noise"), sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_LINEAR_COLOR), "")
+    body = custom("""float2 a = W.xz + W.y * .7;
+float n = Texture2DSampleLevel(Grain, GrainSampler, a / 2100, 0).r * .6 + Texture2DSampleLevel(Grain, GrainSampler, a.yx / 610, 0).r * .4;
+float run = Wet * smoothstep(.55, .75, Texture2DSampleLevel(Grain, GrainSampler, float2(a.x / 1500, a.y / 5200 + T * .16), 0).r);
+float far = smoothstep(-900, -4200, W.y);
+float3 c = pow(max(V, 0), 2.2) * lerp(.72, 1.3, n) * C + run * .5;
+float3 air = lerp(D, float3(.62, .82, .95), .75);
+return lerp(c * 1.45, air * float3(.42, .58, .60), far * .5);""", {"V": paint, "W": world, "T": time, "Grain": grain, "C": colour("Tint", 300), "D": colour("Dust", 400), "Wet": number("Wet", 0, 500)}, F3)
+    out(body, "", PROP.MP_BASE_COLOR)
+    out(custom("return pow(max(V, 0), 2.2) * G + B * F;", {"V": paint, "B": (body, ""), "G": number("Glow", 0, 600), "F": number("Fill", .06, 650)}, F3, -300, 200), "", EMISSIVE)
+    out(custom("return R;", {"R": number("Rough", .8, 800)}, F1, -300, 500), "", PROP.MP_ROUGHNESS)
+    out(custom("return .2 + .4 * Wet;", {"Wet": number("Wet", 0, 500)}, F1, -300, 600), "", PROP.MP_SPECULAR)
+    # Both sides of a leaf take the light of the whole crown.
+    out(custom("return N * S;", {"N": (node("VertexNormalWS", -900, 1000), ""), "S": (node("TwoSidedSign", -900, 1050), "")}, F3, -300, 700), "", PROP.MP_NORMAL)
+    out(custom("""float gust = sin(T * 1.3 + W.x * .004 + W.y * .003) + .5 * sin(T * 3.1 + W.x * .013 + W.z * .01);
+return float3(gust, gust * .3, .35 * sin(T * 2.3 + W.x * .02)) * S * saturate(W.z / 250 + .12);""", {"T": time, "W": world, "S": number("Sway", 0, 900)}, F3, -300, 900), "", OFFSET)
+    for usage in (unreal.MaterialUsage.MATUSAGE_INSTANCED_STATIC_MESHES, unreal.MaterialUsage.MATUSAGE_NANITE):
+        MAT.set_base_material_usage(m, usage, True)
+
+
+def plant(folder):
+    """Imports the shapes from build_scenery.py."""
+    place = f"{DEST}/Scenery"
+    tasks = []
+    for f in sorted(os.listdir(folder)):
+        t, ui = unreal.AssetImportTask(), unreal.FbxImportUI()
+        for k, v in dict(import_mesh=True, import_materials=False, import_textures=False, import_as_skeletal=False, import_animations=False).items():
+            ui.set_editor_property(k, v)
+        ui.static_mesh_import_data.set_editor_property("vertex_color_import_option", unreal.VertexColorImportOption.REPLACE)
+        ui.static_mesh_import_data.set_editor_property("normal_import_method", unreal.FBXNormalImportMethod.FBXNIM_IMPORT_NORMALS)
+        ui.static_mesh_import_data.set_editor_property("combine_meshes", True)
+        ui.static_mesh_import_data.set_editor_property("auto_generate_collision", False)
+        t.filename, t.destination_path, t.options = os.path.join(folder, f), place, ui
+        t.automated, t.replace_existing, t.save = True, True, False
+        tasks.append(t)
+    TOOLS.import_asset_tasks(tasks)
+    looks = unreal.load_asset("/Game/Materials/M_Scenery")
+    for path in LIB.list_assets(place):
+        a = unreal.load_asset(path)
+        if isinstance(a, unreal.StaticMesh):
+            fine = a.get_editor_property("nanite_settings")
+            fine.set_editor_property("enabled", True)
+            fine.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)  # Far crowns stay full.
+            a.set_editor_property("nanite_settings", fine)
+            slots = [str(s.material_slot_name) for s in a.static_materials]
+            for i in range(len(slots)):
+                a.set_material(i, looks)
+            box = a.get_bounding_box()
+            unreal.log(f"SOLID {a.get_name()} {slots} {box.min} {box.max}")
+    LIB.save_directory(place, False, True)
 
 
 def blaze(node, link, out, custom, m):
@@ -197,11 +258,17 @@ def sky():
         unreal.EditorAssetLibrary.save_asset(f"{DEST}/sky_ambient")
 
 
+SCENERY = os.path.basename(os.path.normpath(SOURCE)) == "scenery"
 sky()
-if not ONLY:
+if SCENERY:
+    base.ONLY = "M_Scenery"
+elif not ONLY:
     files()
 base.material("M_Solid", unreal.BlendMode.BLEND_MASKED, solid)
 base.material("M_Turf", unreal.BlendMode.BLEND_OPAQUE, turf)
 base.material("M_Blaze", unreal.BlendMode.BLEND_TRANSLUCENT, blaze)
 base.material("M_Ribbon", unreal.BlendMode.BLEND_TRANSLUCENT, ribbon)
+base.material("M_Scenery", unreal.BlendMode.BLEND_OPAQUE, scenery)
+if SCENERY:
+    plant(SOURCE)
 unreal.log("SOLIDS DONE")

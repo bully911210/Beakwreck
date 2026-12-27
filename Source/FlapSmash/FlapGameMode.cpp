@@ -287,6 +287,7 @@ void AFlapGameMode::StartLevel(int32 Index)
 	SpawnBird();
 	Enter(EFlapState::Intro);
 	// Open on the villains, then glide back to the bird.
+	UpdateView(); // Turns the camera first, so the picture is fitted to the angle it opens at.
 	FrameLevel(RightEdge, 2.f, true);
 }
 
@@ -1105,28 +1106,38 @@ void AFlapGameMode::Tick(float DeltaSeconds)
 	UpdateView();
 }
 
-float AFlapGameMode::StepBackForAngle(const FVector2D& Middle, float Across) const
+FStageView AFlapGameMode::FitAngle(const FVector2D& Middle, float Across) const
 {
-	if (!Stage->IsSolid())
-	{
-		return Across;
-	}
-	// Seen at an angle, one side is nearer and leaves the picture sooner. Step back until every villain, and the bird that waits, fits again.
-	constexpr float Step = 1.03f, Room = 0.03f;
-	constexpr int32 Most = 30;
 	FStageView View = Stage->Goal();
 	View.Centre = Middle;
 	View.Width = Across;
-	const auto Fits = [&]
+	if (!Stage->IsSolid())
 	{
-		return !Blocks().ContainsByPredicate([&](const ABlock* Block) { return Block->IsVillain() && Block->Spot().X < RightEdge + EscapeRoom && Block->Spot().Y < 1500.f && !View.Shows(Block->Spot(), Block->Size * 0.5f, float(Block->Size.X) * 0.25f, Room); })
-			&& (State != EFlapState::Aiming || View.Shows(SlingSpot() + Pull, FVector2D(FlapRules::BirdRadius), FlapRules::BirdRadius, Room));
-	};
-	for (int32 i = 0; i < Most && !Fits(); ++i)
-	{
-		View.Width *= Step;
+		return View;
 	}
-	return View.Width;
+	// Seen at an angle, one side is nearer and leaves the picture sooner. Step back until every villain fits again,
+	// and look a little lower until the fully pulled bird stands clear of the power icons in the corner.
+	constexpr float Step = 1.02f, Lower = 14.f, Room = 0.03f, IconsTop = 0.84f, WideScreen = 9.f / 16.f;
+	constexpr int32 Most = 50;
+	const FVector2D Pulled = SlingSpot() - FVector2D(0.8f, 0.6f) * FlapRules::MaxPull, Body(FlapRules::BirdRadius);
+	const float Lowest = PowersNow().IsEmpty() ? 1.f - Room : IconsTop;
+	const TArray<ABlock*> Standing = Blocks();
+	const auto Hidden = [&](const ABlock* Block)
+	{
+		return Block->IsVillain() && Block->Spot().X < RightEdge + EscapeRoom && Block->Spot().Y < 1500.f && !View.Shows(Block->Spot(), Block->Size * 0.5f, float(Block->Size.X) * 0.25f, Room);
+	};
+	for (int32 i = 0; i < Most; ++i)
+	{
+		const bool bLow = State == EFlapState::Aiming && View.OnScreen(Pulled - FVector2D(0.f, Body.Y), WideScreen).Y > Lowest;
+		const bool bWide = Standing.ContainsByPredicate(Hidden) || (State == EFlapState::Aiming && View.OnScreen(Pulled - Body, WideScreen).X < Room);
+		if (!bLow && !bWide)
+		{
+			break;
+		}
+		View.Centre.Y -= bLow ? Lower : 0.f;
+		View.Width *= bWide ? Step : 1.f;
+	}
+	return View;
 }
 
 void AFlapGameMode::FrameLevel(float From, float Speed, bool bJump)
@@ -1171,7 +1182,8 @@ void AFlapGameMode::FrameLevel(float From, float Speed, bool bJump)
 	// Leans in as the sling is pulled. The edge moves by less than the room beside the villains.
 	const float Lean = State == EFlapState::Aiming ? float(Pull.Size()) : 0.f;
 	const FVector2D Look(Middle - Lean * 0.25f, High);
-	Stage->Frame(Look, StepBackForAngle(Look, Across - Lean * 0.35f), Speed, bJump);
+	const FStageView View = FitAngle(Look, Across - Lean * 0.35f);
+	Stage->Frame(View.Centre, View.Width, Speed, bJump);
 }
 
 void AFlapGameMode::UpdateView()
@@ -1179,7 +1191,7 @@ void AFlapGameMode::UpdateView()
 	// Degrees around the action and above it. A solid level is always seen at an angle, also while the player aims.
 	static const FVector2f Playing = []
 	{
-		FVector2f Angle(-20.f, 9.f);
+		FVector2f Angle(-18.f, 10.f);
 		FParse::Value(FCommandLine::Get(), TEXT("-LookTurn="), Angle.X); // To try other angles.
 		FParse::Value(FCommandLine::Get(), TEXT("-LookTilt="), Angle.Y);
 		return Angle;
@@ -1192,6 +1204,10 @@ void AFlapGameMode::UpdateView()
 		if (StateClock > IntroSeconds * 0.45f)
 		{
 			FrameLevel(LeftEdge, 3.2f);
+		}
+		else if (Stage->IsSolid())
+		{
+			FrameLevel(RightEdge, 2.f); // The camera turns, so what fits changes.
 		}
 		break;
 	case EFlapState::Aiming:
