@@ -178,6 +178,7 @@ def plant(folder):
             fine = a.get_editor_property("nanite_settings")
             fine.set_editor_property("enabled", True)
             fine.set_editor_property("shape_preservation", unreal.NaniteShapePreservation.PRESERVE_AREA)  # Far crowns stay full.
+            fine.set_editor_property("target_minimum_residency_in_kb", WHOLE)  # Otherwise the level opens with jagged trees while the detail loads.
             a.set_editor_property("nanite_settings", fine)
             slots = [str(s.material_slot_name) for s in a.static_materials]
             for i in range(len(slots)):
@@ -258,6 +259,7 @@ def sky():
         unreal.EditorAssetLibrary.save_asset(f"{DEST}/sky_ambient")
 
 
+WHOLE = 64 * 1024  # More than any shape needs, so all of its detail loads with it.
 SCENERY = os.path.basename(os.path.normpath(SOURCE)) == "scenery"
 sky()
 if SCENERY:
